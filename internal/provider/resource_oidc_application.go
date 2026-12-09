@@ -1,0 +1,253 @@
+package provider
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/centarisone/terraform-provider-centarisone/internal/client"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
+	"github.com/hashicorp/terraform-plugin-framework/types"
+)
+
+type oidcApplicationResource struct{ resourceClient }
+
+type oidcApplicationModel struct {
+	ID                     types.String `tfsdk:"id"`
+	ClientID               types.String `tfsdk:"client_id"`
+	ProjectID              types.String `tfsdk:"project_id"`
+	Slug                   types.String `tfsdk:"slug"`
+	Name                   types.String `tfsdk:"name"`
+	ClientType             types.String `tfsdk:"client_type"`
+	Status                 types.String `tfsdk:"status"`
+	RedirectURIs           types.List   `tfsdk:"redirect_uris"`
+	PostLogoutRedirectURIs types.List   `tfsdk:"post_logout_redirect_uris"`
+	IdentityProviderIDs    types.Set    `tfsdk:"identity_provider_ids"`
+	ClientSecret           types.String `tfsdk:"client_secret_wo"`
+	ClientSecretVersion    types.Int64  `tfsdk:"client_secret_version"`
+}
+
+type oidcApplicationRecord struct {
+	ID                     string   `json:"id"`
+	ClientID               string   `json:"client_id"`
+	ProjectID              string   `json:"project_id"`
+	Slug                   string   `json:"slug"`
+	Name                   string   `json:"name"`
+	Protocol               string   `json:"protocol"`
+	ClientType             string   `json:"client_type"`
+	Status                 string   `json:"status"`
+	RedirectURIs           []string `json:"redirect_uris"`
+	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris"`
+	IdentityProviderIDs    []string `json:"identity_provider_ids"`
+}
+
+func NewOIDCApplicationResource() resource.Resource { return &oidcApplicationResource{} }
+
+func (r *oidcApplicationResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_oidc_application"
+}
+
+func (r *oidcApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	replacement := []planmodifier.String{stringplanmodifier.RequiresReplace()}
+	useState := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
+	emptyList := listdefault.StaticValue(types.ListValueMust(types.StringType, nil))
+	emptySet := setdefault.StaticValue(types.SetValueMust(types.StringType, nil))
+	resp.Schema = schema.Schema{
+		Description: "An OIDC application in a CentarisOne project.",
+		Attributes: map[string]schema.Attribute{
+			"id":                        schema.StringAttribute{Computed: true, PlanModifiers: useState},
+			"client_id":                 schema.StringAttribute{Computed: true, PlanModifiers: useState},
+			"project_id":                schema.StringAttribute{Validators: uuidValidator, Required: true, PlanModifiers: replacement},
+			"slug":                      schema.StringAttribute{Required: true, PlanModifiers: replacement},
+			"name":                      schema.StringAttribute{Validators: nameValidator, Required: true},
+			"client_type":               schema.StringAttribute{Validators: oneOf("public", "confidential"), Required: true, PlanModifiers: replacement, Description: "public or confidential."},
+			"status":                    schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
+			"redirect_uris":             schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
+			"post_logout_redirect_uris": schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
+			"identity_provider_ids":     schema.SetAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptySet},
+			"client_secret_wo":          schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Caller-supplied secret for confidential clients. Required on create or rotation."},
+			"client_secret_version":     schema.Int64Attribute{Optional: true, Description: "Positive revision of the write-only client secret. Increment to rotate its value."},
+		},
+	}
+}
+
+func (record oidcApplicationRecord) populate(ctx context.Context, target *oidcApplicationModel, diags *diag.Diagnostics) {
+	if record.Protocol != "oidc" {
+		diags.AddError("CentarisOne application is not OIDC", "Only OIDC applications can be managed by this resource.")
+		return
+	}
+	target.ID = types.StringValue(record.ID)
+	target.ClientID = types.StringValue(record.ClientID)
+	target.ProjectID = types.StringValue(record.ProjectID)
+	target.Slug = types.StringValue(record.Slug)
+	target.Name = types.StringValue(record.Name)
+	target.ClientType = types.StringValue(record.ClientType)
+	target.Status = types.StringValue(record.Status)
+	target.ClientSecret = types.StringNull()
+	var conversion diag.Diagnostics
+	target.RedirectURIs, conversion = types.ListValueFrom(ctx, types.StringType, nonNilStrings(record.RedirectURIs))
+	diags.Append(conversion...)
+	target.PostLogoutRedirectURIs, conversion = types.ListValueFrom(ctx, types.StringType, nonNilStrings(record.PostLogoutRedirectURIs))
+	diags.Append(conversion...)
+	target.IdentityProviderIDs, conversion = types.SetValueFrom(ctx, types.StringType, nonNilStrings(record.IdentityProviderIDs))
+	diags.Append(conversion...)
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+func applicationSecret(ctx context.Context, config tfsdk.Config, model oidcApplicationModel, rotate bool, diags *diag.Diagnostics) types.String {
+	var secret types.String
+	diags.Append(config.GetAttribute(ctx, path.Root("client_secret_wo"), &secret)...)
+	if diags.HasError() {
+		return secret
+	}
+	if model.ClientType.ValueString() != "confidential" {
+		if !secret.IsNull() || !model.ClientSecretVersion.IsNull() {
+			diags.AddError("Unexpected CentarisOne client secret", "Only a confidential application accepts a client secret and version.")
+		}
+	} else if rotate && (secret.IsNull() || secret.IsUnknown() || model.ClientSecretVersion.ValueInt64() < 1) {
+		diags.AddError("Missing CentarisOne client secret", "Set client_secret_wo and a positive client_secret_version for a confidential application.")
+	}
+	return secret
+}
+
+func applicationSettings(ctx context.Context, model oidcApplicationModel, diags *diag.Diagnostics) map[string]any {
+	var redirects, logout, providers []string
+	diags.Append(model.RedirectURIs.ElementsAs(ctx, &redirects, false)...)
+	diags.Append(model.PostLogoutRedirectURIs.ElementsAs(ctx, &logout, false)...)
+	diags.Append(model.IdentityProviderIDs.ElementsAs(ctx, &providers, false)...)
+	return map[string]any{
+		"name":                      model.Name.ValueString(),
+		"status":                    model.Status.ValueString(),
+		"redirect_uris":             nonNilStrings(redirects),
+		"post_logout_redirect_uris": nonNilStrings(logout),
+		"identity_provider_ids":     nonNilStrings(providers),
+	}
+}
+
+func (r *oidcApplicationResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var plan oidcApplicationModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
+		return
+	}
+	secret := applicationSecret(ctx, req.Config, plan, true, &resp.Diagnostics)
+	input := applicationSettings(ctx, plan, &resp.Diagnostics)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	input["project_id"] = plan.ProjectID.ValueString()
+	input["slug"] = plan.Slug.ValueString()
+	input["protocol"] = "oidc"
+	input["client_type"] = plan.ClientType.ValueString()
+	if !secret.IsNull() {
+		input["client_secret"] = secret.ValueString()
+	}
+
+	var record oidcApplicationRecord
+	if err := r.api.Do(ctx, http.MethodPost, "/applications", input, &record); err != nil {
+		addAPIError(&resp.Diagnostics, "Create CentarisOne OIDC application", err)
+		return
+	}
+	record.populate(ctx, &plan, &resp.Diagnostics)
+	if !resp.Diagnostics.HasError() {
+		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+	}
+}
+
+func (r *oidcApplicationResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var state oidcApplicationModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
+		return
+	}
+	var record oidcApplicationRecord
+	err := r.api.Do(ctx, http.MethodGet, resourcePath("/applications", state.ID), nil, &record)
+	if client.IsNotFound(err) {
+		resp.State.RemoveResource(ctx)
+		return
+	}
+	if err != nil {
+		addAPIError(&resp.Diagnostics, "Read CentarisOne OIDC application", err)
+		return
+	}
+	record.populate(ctx, &state, &resp.Diagnostics)
+	if !resp.Diagnostics.HasError() {
+		resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
+	}
+}
+
+func (r *oidcApplicationResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var plan, prior oidcApplicationModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &prior)...)
+	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
+		return
+	}
+	rotate := !plan.ClientSecretVersion.Equal(prior.ClientSecretVersion)
+	secret := applicationSecret(ctx, req.Config, plan, rotate, &resp.Diagnostics)
+	if rotate && !prior.ClientSecretVersion.IsNull() && plan.ClientSecretVersion.ValueInt64() <= prior.ClientSecretVersion.ValueInt64() {
+		resp.Diagnostics.AddError("Invalid CentarisOne secret version", "Increment client_secret_version to rotate the secret.")
+	}
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	endpoint := resourcePath("/applications", plan.ID)
+	changed := !plan.Name.Equal(prior.Name) || !plan.Status.Equal(prior.Status) ||
+		!plan.RedirectURIs.Equal(prior.RedirectURIs) || !plan.PostLogoutRedirectURIs.Equal(prior.PostLogoutRedirectURIs) ||
+		!plan.IdentityProviderIDs.Equal(prior.IdentityProviderIDs)
+	if changed {
+		input := applicationSettings(ctx, plan, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		var record oidcApplicationRecord
+		if err := r.api.Do(ctx, http.MethodPatch, endpoint, input, &record); err != nil {
+			addAPIError(&resp.Diagnostics, "Update CentarisOne OIDC application", err)
+			return
+		}
+		record.populate(ctx, &plan, &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	if rotate {
+		input := map[string]string{"client_secret": secret.ValueString()}
+		if err := r.api.Do(ctx, http.MethodPost, endpoint+"/rotate-secret", input, nil); err != nil {
+			plan.ClientSecretVersion = prior.ClientSecretVersion
+			resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+			addAPIError(&resp.Diagnostics, "Rotate CentarisOne OIDC client secret", err)
+			return
+		}
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
+}
+
+func (r *oidcApplicationResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var state oidcApplicationModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
+		return
+	}
+	if err := r.api.Do(ctx, http.MethodDelete, resourcePath("/applications", state.ID), nil, nil); err != nil && !client.IsNotFound(err) {
+		addAPIError(&resp.Diagnostics, "Delete CentarisOne OIDC application", err)
+	}
+}
+
+func (r *oidcApplicationResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}

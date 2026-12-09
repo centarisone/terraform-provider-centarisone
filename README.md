@@ -1,0 +1,51 @@
+# CentarisOne Terraform provider
+
+This provider manages the CentarisOne resources needed for an internal product bootstrap. It uses OAuth client credentials. CentarisOne enforces the permissions of the configured service account.
+
+Go module: `github.com/centarisone/terraform-provider-centarisone`. Terraform source address: `centarisone/centarisone`. The provider is not published to a registry yet, so local use goes through `dev_overrides`.
+
+## Local development
+
+Run the following from the repository root with Go 1.27.4 or later:
+
+```sh
+go test ./...
+go vet ./...
+mkdir -p .dev
+go build -o .dev/terraform-provider-centarisone .
+
+cat > .dev/terraform.rc <<EOF
+provider_installation {
+  dev_overrides {
+    "centarisone/centarisone" = "$(pwd -P)/.dev"
+  }
+  direct {}
+}
+EOF
+
+export TF_CLI_CONFIG_FILE="$(pwd -P)/.dev/terraform.rc"
+```
+
+Both files stay in the ignored `.dev/` directory at the repository root. The override lets Terraform commands such as `providers schema -json` load the local plugin directly. Run them from a directory that declares the provider:
+
+```hcl
+terraform {
+  required_version = ">= 1.11"
+
+  required_providers {
+    centarisone = {
+      source = "centarisone/centarisone"
+    }
+  }
+}
+
+provider "centarisone" {}
+```
+
+Set `CENTARISONE_ISSUER`, `CENTARISONE_CLIENT_ID`, and `CENTARISONE_CLIENT_SECRET` through your test environment or credential store. Alternatively, pass the secret to the provider from an ephemeral Terraform variable. Use a disposable instance for integration tests. The issuer must use HTTPS, except for a loopback development instance.
+
+## Operator organization subscriptions
+
+CentarisOne authorizes an operator service account to add a product subscription. Removing a subscription while its project still exists requires a principal that the server permits to remove it. An operator service account can therefore encounter a permission error when Terraform tries to remove an individual subscription. Coordinate that removal with the instance operator before planning a teardown that contains the subscription resource.
+
+Use one locked bootstrap state and run only one writer for the operator organization's subscriptions. Do not edit those subscriptions through another Terraform state, the API, or the console while an apply is running. The API currently replaces the full list, so a separate writer could overwrite a concurrent change. Supporting concurrent writers requires an atomic subscription endpoint or conditional updates in CentarisOne.

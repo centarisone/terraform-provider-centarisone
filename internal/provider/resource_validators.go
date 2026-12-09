@@ -1,0 +1,47 @@
+package provider
+
+import (
+	"context"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+)
+
+type stringCheck struct {
+	description string
+	valid       func(string) bool
+}
+
+func (v stringCheck) Description(context.Context) string { return v.description }
+
+func (v stringCheck) MarkdownDescription(context.Context) string { return v.description }
+
+func (v stringCheck) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if !v.valid(req.ConfigValue.ValueString()) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid CentarisOne attribute", v.description)
+	}
+}
+
+func oneOf(values ...string) []validator.String {
+	return []validator.String{stringCheck{
+		description: "Expected one of: " + strings.Join(values, ", ") + ".",
+		valid:       func(value string) bool { return slices.Contains(values, value) },
+	}}
+}
+
+var nameValidator = []validator.String{stringCheck{
+	description: "Use a nonempty name with no leading or trailing whitespace.",
+	valid:       func(value string) bool { return value != "" && value == strings.TrimSpace(value) },
+}}
+
+var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+var uuidValidator = []validator.String{stringCheck{
+	description: "Use the lowercase UUID returned by CentarisOne.",
+	valid:       canonicalUUID.MatchString,
+}}

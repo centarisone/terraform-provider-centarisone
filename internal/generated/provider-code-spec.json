@@ -1,0 +1,50 @@
+{
+	"datasources": [
+		{
+			"name": "session",
+			"schema": {
+				"attributes": [
+					{
+						"name": "created_at",
+						"string": {
+							"computed_optional_required": "computed",
+							"description": "Time the session started, in RFC 3339 format."
+						}
+					},
+					{
+						"name": "email",
+						"string": {
+							"computed_optional_required": "computed",
+							"description": "Email of the signed-in account."
+						}
+					},
+					{
+						"name": "expires_at",
+						"string": {
+							"computed_optional_required": "computed",
+							"description": "Time the session stops being valid, in RFC 3339 format."
+						}
+					},
+					{
+						"name": "id",
+						"string": {
+							"computed_optional_required": "computed",
+							"description": "Session identifier."
+						}
+					},
+					{
+						"name": "object",
+						"string": {
+							"computed_optional_required": "computed",
+							"description": "Fixed object name."
+						}
+					}
+				]
+			}
+		}
+	],
+	"provider": {
+		"name": "centarisone"
+	},
+	"version": "0.1"
+}

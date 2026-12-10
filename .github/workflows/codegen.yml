@@ -1,0 +1,53 @@
+name: codegen
+
+# Refreshes the Go SDK module after the OpenAPI hub fans out `openapi-updated`.
+# Do not run this until the Go SDK is on GitHub and the replace directive is gone.
+on:
+  repository_dispatch:
+    types: [openapi-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codegen
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Update the Go SDK module
+        run: |
+          go get github.com/centarisone/centarisone-go@latest
+          go mod tidy
+          go test ./...
+
+      - name: Mint an app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.CENTARIS_CLIENT_ID }}
+          private-key: ${{ secrets.CENTARIS_APP_PRIVATE_KEY }}
+
+      # The pull request uses the app token, not the default GITHUB_TOKEN.
+      - name: Open or update the sync pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          base: main
+          branch: chore/codegen-sync
+          delete-branch: true
+          title: "feat(provider): sync Terraform provider with latest OpenAPI spec"
+          commit-message: "feat(provider): sync Terraform provider with latest OpenAPI spec"
+          add-paths: |
+            go.mod
+            go.sum

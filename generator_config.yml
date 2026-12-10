@@ -1,0 +1,11 @@
+# Maps the OpenAPI hub onto Terraform code generation.
+# Hub V1 is GET /v1/auth/session only. Do not add SSO or Users here.
+# Output stays in internal/generated/. Do not replace the hand-written resources.
+provider:
+  name: centarisone
+
+data_sources:
+  session:
+    read:
+      path: /v1/auth/session
+      method: GET

@@ -55,7 +55,7 @@ func TestConfigureAuthSets(t *testing.T) {
 		"issuer":        "https://id.example.test",
 		"client_id":     "client",
 		"client_secret": "secret",
-		"api_key":       "co_test_both",
+		"api_key":       "sk_test_both",
 		"endpoint":      "https://api.example.test",
 	}
 	tests := []struct {
@@ -67,9 +67,9 @@ func TestConfigureAuthSets(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "oidc only", values: oidc, wantOIDC: true},
-		{name: "api key only", values: map[string]string{"api_key": "co_test_only"}, wantSDK: true},
+		{name: "api key only", values: map[string]string{"api_key": "sk_test_only"}, wantSDK: true},
 		{name: "both", values: both, wantOIDC: true, wantSDK: true},
-		{name: "partial oidc", values: map[string]string{"issuer": "https://id.example.test", "client_id": "client", "api_key": "co_test_partial"}, wantErr: true},
+		{name: "partial oidc", values: map[string]string{"issuer": "https://id.example.test", "client_id": "client", "api_key": "sk_test_partial"}, wantErr: true},
 		{name: "neither", wantErr: true},
 		{name: "endpoint only", values: map[string]string{"endpoint": "https://api.example.test"}, wantErr: true},
 		{
@@ -81,7 +81,7 @@ func TestConfigureAuthSets(t *testing.T) {
 			},
 			wantOIDC: true,
 		},
-		{name: "api key from env", env: map[string]string{"CENTARIS_API_KEY": "co_test_env"}, wantSDK: true},
+		{name: "api key from env", env: map[string]string{"CENTARIS_API_KEY": "sk_test_env"}, wantSDK: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -119,7 +119,7 @@ func TestConfigureRejectsInvalidIssuer(t *testing.T) {
 		"issuer":        "http://id.example.test",
 		"client_id":     "client",
 		"client_secret": "secret",
-		"api_key":       "co_test_invalid_issuer",
+		"api_key":       "sk_test_invalid_issuer",
 	})
 	if !resp.Diagnostics.HasError() || resp.ResourceData != nil {
 		t.Fatal("expected a diagnostic for an invalid issuer")
@@ -128,7 +128,7 @@ func TestConfigureRejectsInvalidIssuer(t *testing.T) {
 
 func TestExistingResourceRequiresOIDCClient(t *testing.T) {
 	clearAuthEnv(t)
-	resp := configureProvider(t, map[string]string{"api_key": "co_test_only"})
+	resp := configureProvider(t, map[string]string{"api_key": "sk_test_only"})
 	if resp.Diagnostics.HasError() {
 		t.Fatal(resp.Diagnostics)
 	}
@@ -186,7 +186,7 @@ func TestExistingResourceAcceptsOIDCClient(t *testing.T) {
 func TestConfiguredClientRejectsSDKClientAlone(t *testing.T) {
 	project := &projectResource{}
 	var configured resource.ConfigureResponse
-	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: centarisone.NewClient("co_test_wrong")}, &configured)
+	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: centarisone.NewClient("sk_test_wrong")}, &configured)
 	if !configured.Diagnostics.HasError() || project.api != nil {
 		t.Fatal("expected AddError when ResourceData is only the SDK client")
 	}

@@ -47,7 +47,7 @@ provider "centarisone" {
   # issuer = "http://127.0.0.1:20010"
 
   # The public API uses an API key. endpoint defaults to https://api.centarisone.com.
-  # api_key  = "co_test_example"
+  # api_key  = "sk_test_example"
   # endpoint = "https://api.centarisone.com"
 }
 ```

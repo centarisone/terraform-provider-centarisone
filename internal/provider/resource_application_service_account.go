@@ -36,10 +36,10 @@ func (r *applicationServiceAccountResource) Metadata(_ context.Context, req reso
 
 func (r *applicationServiceAccountResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Enables a product or IaC service account on a confidential OIDC application.",
+		Description: "Enables a backend or infrastructure-as-code service account on a confidential OIDC application.",
 		Attributes: map[string]schema.Attribute{
 			"application_id": schema.StringAttribute{Validators: uuidValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"kind":           schema.StringAttribute{Validators: oneOf("product", "iac"), Optional: true, Computed: true, Default: stringdefault.StaticString("product")},
+			"kind":           schema.StringAttribute{Validators: oneOf("backend", "infra_as_code"), Optional: true, Computed: true, Default: stringdefault.StaticString("backend")},
 		},
 	}
 }

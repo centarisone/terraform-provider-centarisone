@@ -23,10 +23,10 @@ func (api *subscriptionAPI) Do(_ context.Context, method, endpoint string, input
 	}
 	switch method {
 	case http.MethodGet:
-		output.(*organizationRecord).ProjectIDs = slices.Clone(api.projects)
+		output.(*organizationRecord).ProjectNumbers = slices.Clone(api.projects)
 		return nil
 	case http.MethodPatch:
-		api.projects = slices.Clone(input.(map[string][]string)["project_ids"])
+		api.projects = slices.Clone(input.(map[string][]string)["project_numbers"])
 		api.writes++
 		return nil
 	default:
@@ -78,7 +78,7 @@ func TestOIDCReadPreservesVersionWithoutStoringSecret(t *testing.T) {
 	if diags.HasError() || !state.ClientSecret.IsNull() || state.ClientSecretVersion.ValueInt64() != 2 {
 		t.Fatalf("expected an empty write-only field and the original version")
 	}
-	if state.RedirectURIs.IsNull() || state.IdentityProviderIDs.IsNull() || state.ClientID.ValueString() != record.ClientID {
+	if state.RedirectURIs.IsNull() || state.IdentityProviders.IsNull() || state.ClientID.ValueString() != record.ClientID {
 		t.Fatalf("expected an ID and empty collections")
 	}
 }

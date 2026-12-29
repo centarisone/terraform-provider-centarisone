@@ -76,6 +76,51 @@ Only an `operator` service account can manage it. The core must run with `CUSTOM
 
 Setting, replacing or removing the domain changes the issuer of every application of the project. People who are signed in sign in again. For a project with applications, CentarisOne refuses this without `confirm_issuer_change = true`. Removing uses the value of the last apply, so apply `true` in a run of its own before you remove or replace the domain. Replacing removes the old domain first: when CentarisOne refuses the new host, because another project or CentarisOne itself uses it, the project is on the main issuer until a corrected apply. Import a domain by its project number.
 
+## Resources
+
+Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, and a slug for applications and identity providers. The provider doesn't take UUIDs.
+
+```hcl
+data "centarisone_organization" "operator" {
+  slug = "cns"
+}
+
+resource "centarisone_project" "shop" {
+  slug = "shop"
+  name = "Shop"
+}
+
+resource "centarisone_oidc_application" "shop_api" {
+  project_number        = centarisone_project.shop.project_number
+  slug                  = "shop-api"
+  name                  = "Shop API"
+  client_type           = "confidential"
+  redirect_uris         = ["https://shop.example/callback"]
+  identity_providers    = ["google"]
+  client_secret_wo      = var.shop_api_client_secret
+  client_secret_version = 1
+}
+
+resource "centarisone_application_service_account" "shop_api" {
+  project_number   = centarisone_project.shop.project_number
+  application_slug = centarisone_oidc_application.shop_api.slug
+}
+
+resource "centarisone_organization_subscription" "operator" {
+  organization_number = data.centarisone_organization.operator.organization_number
+  project_number      = centarisone_project.shop.project_number
+}
+```
+
+A slug is never free again, also after its project or application is deleted, so changing one in Terraform deletes the resource and makes another. Another `project_number` or `client_type` also needs a new application: change its `slug` in the same run, or the plan is refused. Do not use `-replace` or `taint` on a project or an application. Terraform would delete it and could not make it again. An organization slug is unique only within the project that the organization belongs to. When two projects use the same one, set `home_project_number` on the data source.
+
+| Resource | Import ID |
+| --- | --- |
+| `centarisone_project`, `centarisone_project_domain` | `project_number` |
+| `centarisone_oidc_application` | `project_number:slug` |
+| `centarisone_application_service_account` | `project_number:application_slug` |
+| `centarisone_organization_subscription` | `organization_number:project_number` |
+
 ## Operator organization subscriptions
 
 CentarisOne authorizes an operator service account to add a product subscription. Removing a subscription while its project still exists requires a principal that the server permits to remove it. An operator service account can therefore encounter a permission error when Terraform tries to remove an individual subscription. Coordinate that removal with the instance operator before planning a teardown that contains the subscription resource.

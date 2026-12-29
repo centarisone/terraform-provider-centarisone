@@ -150,7 +150,7 @@ func TestExistingResourceRequiresOIDCClient(t *testing.T) {
 	schemaResp := &resource.SchemaResponse{}
 	project.Schema(t.Context(), resource.SchemaRequest{}, schemaResp)
 	attrs := map[string]tftypes.Value{}
-	for name, value := range map[string]string{"id": "project", "slug": "project", "name": "Project", "status": "active"} {
+	for name, value := range map[string]string{"project_number": "project", "slug": "project", "name": "Project", "status": "active"} {
 		attrs[name] = tftypes.NewValue(tftypes.String, value)
 	}
 	var create resource.CreateResponse

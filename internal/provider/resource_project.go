@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -17,17 +16,17 @@ import (
 type projectResource struct{ resourceClient }
 
 type projectModel struct {
-	ID     types.String `tfsdk:"id"`
-	Slug   types.String `tfsdk:"slug"`
-	Name   types.String `tfsdk:"name"`
-	Status types.String `tfsdk:"status"`
+	ProjectNumber types.String `tfsdk:"project_number"`
+	Slug          types.String `tfsdk:"slug"`
+	Name          types.String `tfsdk:"name"`
+	Status        types.String `tfsdk:"status"`
 }
 
 type projectRecord struct {
-	ID     string `json:"id"`
-	Slug   string `json:"slug"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
+	ProjectNumber string `json:"project_number"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
 }
 
 func NewProjectResource() resource.Resource { return &projectResource{} }
@@ -40,16 +39,16 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 	resp.Schema = schema.Schema{
 		Description: "A CentarisOne project managed by a platform operator.",
 		Attributes: map[string]schema.Attribute{
-			"id":     schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
-			"slug":   schema.StringAttribute{Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"name":   schema.StringAttribute{Validators: nameValidator, Required: true},
-			"status": schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
+			"project_number": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, Description: "The 16-digit number that CentarisOne gives the project."},
+			"slug":           schema.StringAttribute{Validators: slugValidator, Required: true, Description: "Unique and never reused, also after the project is deleted.", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"name":           schema.StringAttribute{Validators: nameValidator, Required: true},
+			"status":         schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
 		},
 	}
 }
 
 func (p projectRecord) model() projectModel {
-	return projectModel{types.StringValue(p.ID), types.StringValue(p.Slug), types.StringValue(p.Name), types.StringValue(p.Status)}
+	return projectModel{types.StringValue(p.ProjectNumber), types.StringValue(p.Slug), types.StringValue(p.Name), types.StringValue(p.Status)}
 }
 
 func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -74,7 +73,7 @@ func (r *projectResource) Read(ctx context.Context, req resource.ReadRequest, re
 		return
 	}
 	var record projectRecord
-	err := r.api.Do(ctx, http.MethodGet, resourcePath("/projects", state.ID), nil, &record)
+	err := r.api.Do(ctx, http.MethodGet, resourcePath("/projects", state.ProjectNumber), nil, &record)
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -94,7 +93,7 @@ func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	input := map[string]string{"name": plan.Name.ValueString(), "status": plan.Status.ValueString()}
 	var record projectRecord
-	if err := r.api.Do(ctx, http.MethodPatch, resourcePath("/projects", plan.ID), input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPatch, resourcePath("/projects", plan.ProjectNumber), input, &record); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne project", err)
 		return
 	}
@@ -107,11 +106,11 @@ func (r *projectResource) Delete(ctx context.Context, req resource.DeleteRequest
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodDelete, resourcePath("/projects", state.ID), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.api.Do(ctx, http.MethodDelete, resourcePath("/projects", state.ProjectNumber), nil, nil); err != nil && !client.IsNotFound(err) {
 		addAPIError(&resp.Diagnostics, "Delete CentarisOne project", err)
 	}
 }
 
 func (r *projectResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	importProjectNumber(ctx, req, resp)
 }

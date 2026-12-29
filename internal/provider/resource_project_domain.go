@@ -22,8 +22,6 @@ const confirmHint = "If the project has applications, this changes their issuer 
 	"Set confirm_issuer_change = true to allow that. " +
 	"To remove or replace the domain, apply that value first, in a run of its own."
 
-var projectNumber = regexp.MustCompile(`^[0-9]{16}$`)
-
 // The rules of CentarisOne for a host. Without them Terraform removes the old domain before it
 // finds out that the new one is refused.
 var signInHost = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -67,7 +65,7 @@ func (r *projectDomainResource) Schema(_ context.Context, _ resource.SchemaReque
 		Attributes: map[string]schema.Attribute{
 			"project_number": schema.StringAttribute{
 				Required: true, PlanModifiers: replace, Description: "The 16-digit number of the project.",
-				Validators: []validator.String{stringCheck{description: "Use the 16-digit project number.", valid: projectNumber.MatchString}},
+				Validators: numberValidator,
 			},
 			"host": schema.StringAttribute{
 				Required: true, PlanModifiers: replace, Validators: hostValidator,
@@ -208,11 +206,7 @@ func (r *projectDomainResource) Delete(ctx context.Context, req resource.DeleteR
 }
 
 func (r *projectDomainResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	if !projectNumber.MatchString(req.ID) {
-		resp.Diagnostics.AddError("Invalid CentarisOne sign-in domain import ID", "Expected the 16-digit project number.")
-		return
-	}
-	resource.ImportStatePassthroughID(ctx, path.Root("project_number"), req, resp)
+	importProjectNumber(ctx, req, resp)
 }
 
 func addDomainError(diagnostics *diag.Diagnostics, action string, model projectDomainModel, err error) {

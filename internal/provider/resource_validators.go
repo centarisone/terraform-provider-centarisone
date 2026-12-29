@@ -45,7 +45,7 @@ var (
 	uuidPattern    = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$`)
 )
 
-// CentarisOne creates an application with a UUID as its slug, but its paths refuse that slug.
+// The paths of CentarisOne refuse a UUID.
 func isSlug(value string) bool {
 	return len(value) <= 100 && slugPattern.MatchString(value) && !uuidPattern.MatchString(value)
 }

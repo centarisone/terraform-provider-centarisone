@@ -7,9 +7,7 @@ import (
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -38,8 +36,8 @@ func (r *applicationServiceAccountResource) Schema(_ context.Context, _ resource
 	resp.Schema = schema.Schema{
 		Description: "Enables a backend or infrastructure-as-code service account on a confidential OIDC application.",
 		Attributes: map[string]schema.Attribute{
-			"project_number":   schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"application_slug": schema.StringAttribute{Validators: slugValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"project_number":   schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange},
+			"application_slug": schema.StringAttribute{Validators: slugValidator, Required: true, PlanModifiers: replaceOnChange},
 			"kind":             schema.StringAttribute{Validators: oneOf("backend", "infra_as_code"), Optional: true, Computed: true, Default: stringdefault.StaticString("backend")},
 		},
 	}
@@ -49,13 +47,18 @@ func (m applicationServiceAccountModel) endpoint() string {
 	return resourcePath(resourcePath("/projects", m.ProjectNumber)+"/service-accounts", m.ApplicationSlug)
 }
 
+func (r *applicationServiceAccountResource) enable(ctx context.Context, model applicationServiceAccountModel) error {
+	input := map[string]string{"kind": model.Kind.ValueString()}
+	return r.api.Do(ctx, http.MethodPut, model.endpoint(), input, nil)
+}
+
 func (r *applicationServiceAccountResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan applicationServiceAccountModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodPut, plan.endpoint(), map[string]string{"kind": plan.Kind.ValueString()}, nil); err != nil {
+	if err := r.enable(ctx, plan); err != nil {
 		addAPIError(&resp.Diagnostics, "Enable CentarisOne application service account", err)
 		return
 	}
@@ -88,7 +91,7 @@ func (r *applicationServiceAccountResource) Update(ctx context.Context, req reso
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodPut, plan.endpoint(), map[string]string{"kind": plan.Kind.ValueString()}, nil); err != nil {
+	if err := r.enable(ctx, plan); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne application service account", err)
 		return
 	}

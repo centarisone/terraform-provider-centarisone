@@ -5,13 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/centarisone/terraform-provider-centarisone/internal/client"
-	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -64,23 +61,10 @@ func (core *domainCore) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	fmt.Fprintf(w, `{"data":{"host":%q,"issuer":"https://%s","status":%q}}`, core.host, core.host, core.status)
 }
 
-type domainRun struct {
-	t        *testing.T
-	resource *projectDomainResource
-	state    tfsdk.State
-}
+type domainRun struct{ *resourceRun }
 
-func newDomainRun(t *testing.T, core *domainCore) *domainRun {
-	server := httptest.NewServer(core)
-	t.Cleanup(server.Close)
-	api, err := client.New(server.URL, "id", "test-only")
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := &projectDomainResource{resourceClient{api: api}}
-	var described resource.SchemaResponse
-	r.Schema(t.Context(), resource.SchemaRequest{}, &described)
-	return &domainRun{t, r, tfsdk.State{Schema: described.Schema}}
+func newDomainRun(t *testing.T, core *domainCore) domainRun {
+	return domainRun{newResourceRun(t, &projectDomainResource{resourceClient{api: adminClient(t, core)}})}
 }
 
 func domainModel(status string, confirm bool) projectDomainModel {
@@ -93,42 +77,7 @@ func domainModel(status string, confirm bool) projectDomainModel {
 	}
 }
 
-func (run *domainRun) plan(model projectDomainModel) tfsdk.Plan {
-	plan := tfsdk.State{Schema: run.state.Schema}
-	if diags := plan.Set(run.t.Context(), model); diags.HasError() {
-		run.t.Fatal(diags)
-	}
-	return tfsdk.Plan{Schema: plan.Schema, Raw: plan.Raw}
-}
-
-func (run *domainRun) create(model projectDomainModel) diag.Diagnostics {
-	resp := resource.CreateResponse{State: run.state}
-	run.resource.Create(run.t.Context(), resource.CreateRequest{Plan: run.plan(model)}, &resp)
-	run.state = resp.State
-	return resp.Diagnostics
-}
-
-func (run *domainRun) update(model projectDomainModel) diag.Diagnostics {
-	resp := resource.UpdateResponse{State: run.state}
-	run.resource.Update(run.t.Context(), resource.UpdateRequest{Plan: run.plan(model), State: run.state}, &resp)
-	run.state = resp.State
-	return resp.Diagnostics
-}
-
-func (run *domainRun) read() diag.Diagnostics {
-	resp := resource.ReadResponse{State: run.state}
-	run.resource.Read(run.t.Context(), resource.ReadRequest{State: run.state}, &resp)
-	run.state = resp.State
-	return resp.Diagnostics
-}
-
-func (run *domainRun) delete() diag.Diagnostics {
-	resp := resource.DeleteResponse{State: run.state}
-	run.resource.Delete(run.t.Context(), resource.DeleteRequest{State: run.state}, &resp)
-	return resp.Diagnostics
-}
-
-func (run *domainRun) model() projectDomainModel {
+func (run domainRun) model() projectDomainModel {
 	var model projectDomainModel
 	if diags := run.state.Get(run.t.Context(), &model); diags.HasError() {
 		run.t.Fatal(diags)
@@ -239,10 +188,8 @@ func TestProjectDomainIsNotReplacedWhenTheConfirmationIsTakenBack(t *testing.T) 
 		state := domainModel("active", test.state)
 		state.Issuer = types.StringValue("https://accounts.shop.test")
 		run.state.Set(t.Context(), state)
-		resp := resource.ModifyPlanResponse{}
-		run.resource.ModifyPlan(t.Context(), resource.ModifyPlanRequest{Plan: run.plan(test.plan), State: run.state}, &resp)
-		if resp.Diagnostics.HasError() != test.refused {
-			t.Errorf("%s: %v", name, resp.Diagnostics)
+		if diags := run.modifyPlan(test.plan); diags.HasError() != test.refused {
+			t.Errorf("%s: %v", name, diags)
 		}
 	}
 }
@@ -251,13 +198,13 @@ func TestProjectDomainPlansItsFirstAndLastRun(t *testing.T) {
 	run := newDomainRun(t, &domainCore{})
 	empty := tfsdk.State{Schema: run.state.Schema}
 	empty.RemoveResource(t.Context())
-	set := run.plan(domainModel("active", false))
+	set, _ := run.planned(domainModel("active", false))
 	for _, req := range []resource.ModifyPlanRequest{
 		{Plan: set, State: empty},
 		{Plan: tfsdk.Plan{Schema: empty.Schema, Raw: empty.Raw}, State: tfsdk.State{Schema: set.Schema, Raw: set.Raw}},
 	} {
 		resp := resource.ModifyPlanResponse{}
-		run.resource.ModifyPlan(t.Context(), req, &resp)
+		run.resource.(resource.ResourceWithModifyPlan).ModifyPlan(t.Context(), req, &resp)
 		if resp.Diagnostics.HasError() {
 			t.Errorf("%v", resp.Diagnostics)
 		}

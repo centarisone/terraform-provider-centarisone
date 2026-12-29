@@ -24,6 +24,15 @@ const confirmHint = "If the project has applications, this changes their issuer 
 
 var projectNumber = regexp.MustCompile(`^[0-9]{16}$`)
 
+// The rules of CentarisOne for a host. Without them Terraform removes the old domain before it
+// finds out that the new one is refused.
+var signInHost = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+var hostValidator = []validator.String{stringCheck{
+	description: "Use a lowercase DNS name such as accounts.example.com, without scheme, port or path.",
+	valid:       func(value string) bool { return len(value) <= 200 && signInHost.MatchString(value) },
+}}
+
 type projectDomainResource struct{ resourceClient }
 
 type projectDomainModel struct {
@@ -61,7 +70,7 @@ func (r *projectDomainResource) Schema(_ context.Context, _ resource.SchemaReque
 				Validators: []validator.String{stringCheck{description: "Use the 16-digit project number.", valid: projectNumber.MatchString}},
 			},
 			"host": schema.StringAttribute{
-				Required: true, PlanModifiers: replace, Validators: nameValidator,
+				Required: true, PlanModifiers: replace, Validators: hostValidator,
 				Description: "The host in lowercase, without scheme or port. Another host replaces the domain.",
 			},
 			"status": schema.StringAttribute{
@@ -77,6 +86,27 @@ func (r *projectDomainResource) Schema(_ context.Context, _ resource.SchemaReque
 				Description: "The issuer that the applications of the project must use.",
 			},
 		},
+	}
+}
+
+// ModifyPlan refuses a replacement that takes the confirmation back: the removal uses the old one,
+// so it would go through and only the new domain would be refused.
+func (r *projectDomainResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan, state projectDomainModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	replaced := !plan.Host.Equal(state.Host) || !plan.ProjectNumber.Equal(state.ProjectNumber)
+	takenBack := state.Confirm.ValueBool() && !plan.Confirm.IsUnknown() && !plan.Confirm.ValueBool()
+	if replaced && takenBack {
+		resp.Diagnostics.AddAttributeError(path.Root("confirm_issuer_change"), "Replace CentarisOne sign-in domain",
+			"This replaces the domain, but confirm_issuer_change is no longer true. "+
+				"Keep it true to replace the domain, or apply false first, in a run of its own, to protect it.")
 	}
 }
 

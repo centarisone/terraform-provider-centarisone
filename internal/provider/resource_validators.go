@@ -42,9 +42,13 @@ var nameValidator = []validator.String{stringCheck{
 var (
 	resourceNumber = regexp.MustCompile(`^[0-9]{16}$`)
 	slugPattern    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	uuidPattern    = regexp.MustCompile(`^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$`)
 )
 
-func isSlug(value string) bool { return len(value) <= 100 && slugPattern.MatchString(value) }
+// CentarisOne creates an application with a UUID as its slug, but its paths refuse that slug.
+func isSlug(value string) bool {
+	return len(value) <= 100 && slugPattern.MatchString(value) && !uuidPattern.MatchString(value)
+}
 
 var numberValidator = []validator.String{stringCheck{
 	description: "Use the 16-digit number that CentarisOne gave the resource.",
@@ -52,6 +56,6 @@ var numberValidator = []validator.String{stringCheck{
 }}
 
 var slugValidator = []validator.String{stringCheck{
-	description: "Use only lowercase letters, digits and -, at most 100 characters.",
+	description: "Use only lowercase letters, digits and -, at most 100 characters, and not a UUID.",
 	valid:       isSlug,
 }}

@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -178,6 +179,26 @@ func TestServiceAccountIsKnownByProjectAndSlug(t *testing.T) {
 		t.Fatalf("kind = %q", run.attribute("kind"))
 	}
 	sameCalls(t, core.calls, "PUT "+one, "PUT "+one, "DELETE "+one, "GET "+one)
+}
+
+func TestSlugIsNotAUUID(t *testing.T) {
+	for slug, valid := range map[string]bool{
+		"shop-api": true,
+		"0190f5a8": true,
+		"0190f5a8-3c2e-7d4b-9a6f-1e2d3c4b5a69-api": true,
+		"0190f5a8-3c2e-7d4b-9a6f-1e2d3c4b5a69":     false,
+		"0190f5a83c2e7d4b9a6f1e2d3c4b5a69":         false,
+		"Shop":                                     false,
+		"shop--api":                                false,
+		strings.Repeat("a", 100):                   true,
+		strings.Repeat("a", 101):                   false,
+	} {
+		var resp validator.StringResponse
+		slugValidator[0].ValidateString(t.Context(), validator.StringRequest{ConfigValue: types.StringValue(slug)}, &resp)
+		if resp.Diagnostics.HasError() == valid {
+			t.Errorf("%q: %v", slug, resp.Diagnostics)
+		}
+	}
 }
 
 func TestOrganizationSubscriptionIsKnownByNumbers(t *testing.T) {

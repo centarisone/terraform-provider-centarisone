@@ -8,7 +8,7 @@ Go module: `github.com/centarisone/terraform-provider-centarisone`. Terraform so
 
 ## Local development
 
-Run the following from the repository root with Go 1.27.4 or later:
+Run the following from the repository root with Go 1.27.5 or later:
 
 ```sh
 go test ./...

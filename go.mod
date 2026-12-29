@@ -1,6 +1,6 @@
 module github.com/centarisone/terraform-provider-centarisone
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/centarisone/centarisone-go v0.0.0-00010101000000-000000000000
@@ -14,6 +14,7 @@ replace github.com/centarisone/centarisone-go => ../centarisone-go
 require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/fatih/color v1.18.0 // indirect
+	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/go-hclog v1.6.3 // indirect

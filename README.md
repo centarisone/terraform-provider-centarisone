@@ -62,6 +62,20 @@ make codegen-local
 
 `make codegen-local` reads `../openapi/openapi.yaml`. `make codegen` downloads `https://raw.githubusercontent.com/centarisone/openapi/main/openapi.yaml`. That download fails until the OpenAPI repository is pushed. A failed download is not committed.
 
+## Sign-in domain of a project
+
+```hcl
+resource "centarisone_project_domain" "shop" {
+  project_number        = "1234567890123456"
+  host                  = "accounts.shop.example"
+  confirm_issuer_change = true
+}
+```
+
+Only an `operator` service account can manage it. The core must run with `CUSTOM_DOMAINS_ENABLED=true`, and DNS, the certificate and the proxy of the host must work first.
+
+Setting, replacing or removing the domain changes the issuer of every application of the project. People who are signed in sign in again. For a project with applications, CentarisOne refuses this without `confirm_issuer_change = true`. Removing uses the value of the last apply, so apply `true` in a run of its own before you remove or replace the domain. Import a domain by its project number.
+
 ## Operator organization subscriptions
 
 CentarisOne authorizes an operator service account to add a product subscription. Removing a subscription while its project still exists requires a principal that the server permits to remove it. An operator service account can therefore encounter a permission error when Terraform tries to remove an individual subscription. Coordinate that removal with the instance operator before planning a teardown that contains the subscription resource.

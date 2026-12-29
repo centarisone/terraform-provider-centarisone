@@ -17,16 +17,17 @@ import (
 )
 
 type organizationRecord struct {
-	ID         string   `json:"id"`
-	Slug       string   `json:"slug"`
-	ProjectIDs []string `json:"project_ids"`
+	OrganizationNumber string   `json:"organization_number"`
+	HomeProjectNumber  string   `json:"home_project_number"`
+	Slug               string   `json:"slug"`
+	ProjectNumbers     []string `json:"project_numbers"`
 }
 
 type organizationSubscriptionResource struct{ resourceClient }
 
 type organizationSubscriptionModel struct {
-	OrganizationID types.String `tfsdk:"organization_id"`
-	ProjectID      types.String `tfsdk:"project_id"`
+	OrganizationNumber types.String `tfsdk:"organization_number"`
+	ProjectNumber      types.String `tfsdk:"project_number"`
 }
 
 // CentarisOne replaces the list in one PATCH. This protects concurrent writes handled by the
@@ -45,8 +46,8 @@ func (r *organizationSubscriptionResource) Schema(_ context.Context, _ resource.
 	resp.Schema = schema.Schema{
 		Description: "Adds a project to an existing organization. Removing a subscription from the operator organization requires an authorized human.",
 		Attributes: map[string]schema.Attribute{
-			"organization_id": schema.StringAttribute{Validators: uuidValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"project_id":      schema.StringAttribute{Validators: uuidValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"organization_number": schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"project_number":      schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
 		},
 	}
 }
@@ -71,8 +72,8 @@ func (r *organizationSubscriptionResource) Read(ctx context.Context, req resourc
 		return
 	}
 	var record organizationRecord
-	err := r.api.Do(ctx, http.MethodGet, resourcePath("/organizations", state.OrganizationID), nil, &record)
-	if client.IsNotFound(err) || (err == nil && !slices.Contains(record.ProjectIDs, state.ProjectID.ValueString())) {
+	err := r.api.Do(ctx, http.MethodGet, resourcePath("/organizations", state.OrganizationNumber), nil, &record)
+	if client.IsNotFound(err) || (err == nil && !slices.Contains(record.ProjectNumbers, state.ProjectNumber.ValueString())) {
 		resp.State.RemoveResource(ctx)
 		return
 	}
@@ -98,37 +99,37 @@ func (r *organizationSubscriptionResource) Delete(ctx context.Context, req resou
 
 func (r *organizationSubscriptionResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
 	org, project, ok := strings.Cut(req.ID, ":")
-	if !ok || !canonicalUUID.MatchString(org) || !canonicalUUID.MatchString(project) {
-		resp.Diagnostics.AddError("Invalid CentarisOne subscription import ID", "Expected organization_id:project_id.")
+	if !ok || !resourceNumber.MatchString(org) || !resourceNumber.MatchString(project) {
+		resp.Diagnostics.AddError("Invalid CentarisOne subscription import ID", "Expected organization_number:project_number.")
 		return
 	}
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("organization_id"), types.StringValue(org))...)
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_id"), types.StringValue(project))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("organization_number"), types.StringValue(org))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_number"), types.StringValue(project))...)
 }
 
 func (r *organizationSubscriptionResource) setSubscription(ctx context.Context, model organizationSubscriptionModel, add bool) error {
 	organizationSubscriptions.Lock()
 	defer organizationSubscriptions.Unlock()
 
-	endpoint := resourcePath("/organizations", model.OrganizationID)
+	endpoint := resourcePath("/organizations", model.OrganizationNumber)
 	var record organizationRecord
 	if err := r.api.Do(ctx, http.MethodGet, endpoint, nil, &record); err != nil {
 		return err
 	}
 
-	project := model.ProjectID.ValueString()
-	index := slices.Index(record.ProjectIDs, project)
+	project := model.ProjectNumber.ValueString()
+	index := slices.Index(record.ProjectNumbers, project)
 	if add {
 		if index >= 0 {
 			return nil
 		}
-		record.ProjectIDs = append(record.ProjectIDs, project)
+		record.ProjectNumbers = append(record.ProjectNumbers, project)
 	} else {
 		if index < 0 {
 			return nil
 		}
-		record.ProjectIDs = slices.Delete(record.ProjectIDs, index, index+1)
+		record.ProjectNumbers = slices.Delete(record.ProjectNumbers, index, index+1)
 	}
-	patch := map[string][]string{"project_ids": record.ProjectIDs}
+	patch := map[string][]string{"project_numbers": record.ProjectNumbers}
 	return r.api.Do(ctx, http.MethodPatch, endpoint, patch, nil)
 }

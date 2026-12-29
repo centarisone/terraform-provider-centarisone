@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -17,8 +16,9 @@ import (
 type applicationServiceAccountResource struct{ resourceClient }
 
 type applicationServiceAccountModel struct {
-	ApplicationID types.String `tfsdk:"application_id"`
-	Kind          types.String `tfsdk:"kind"`
+	ProjectNumber   types.String `tfsdk:"project_number"`
+	ApplicationSlug types.String `tfsdk:"application_slug"`
+	Kind            types.String `tfsdk:"kind"`
 }
 
 type serviceAccountRecord struct {
@@ -38,14 +38,15 @@ func (r *applicationServiceAccountResource) Schema(_ context.Context, _ resource
 	resp.Schema = schema.Schema{
 		Description: "Enables a backend or infrastructure-as-code service account on a confidential OIDC application.",
 		Attributes: map[string]schema.Attribute{
-			"application_id": schema.StringAttribute{Validators: uuidValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"kind":           schema.StringAttribute{Validators: oneOf("backend", "infra_as_code"), Optional: true, Computed: true, Default: stringdefault.StaticString("backend")},
+			"project_number":   schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"application_slug": schema.StringAttribute{Validators: slugValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"kind":             schema.StringAttribute{Validators: oneOf("backend", "infra_as_code"), Optional: true, Computed: true, Default: stringdefault.StaticString("backend")},
 		},
 	}
 }
 
-func applicationServiceAccountPath(id types.String) string {
-	return resourcePath("/applications", id) + "/service-account"
+func (m applicationServiceAccountModel) endpoint() string {
+	return resourcePath(resourcePath("/projects", m.ProjectNumber)+"/service-accounts", m.ApplicationSlug)
 }
 
 func (r *applicationServiceAccountResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -54,7 +55,7 @@ func (r *applicationServiceAccountResource) Create(ctx context.Context, req reso
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodPut, applicationServiceAccountPath(plan.ApplicationID), map[string]string{"kind": plan.Kind.ValueString()}, nil); err != nil {
+	if err := r.api.Do(ctx, http.MethodPut, plan.endpoint(), map[string]string{"kind": plan.Kind.ValueString()}, nil); err != nil {
 		addAPIError(&resp.Diagnostics, "Enable CentarisOne application service account", err)
 		return
 	}
@@ -68,7 +69,7 @@ func (r *applicationServiceAccountResource) Read(ctx context.Context, req resour
 		return
 	}
 	var record serviceAccountRecord
-	err := r.api.Do(ctx, http.MethodGet, applicationServiceAccountPath(state.ApplicationID), nil, &record)
+	err := r.api.Do(ctx, http.MethodGet, state.endpoint(), nil, &record)
 	if client.IsNotFound(err) || (err == nil && !record.Enabled) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -87,7 +88,7 @@ func (r *applicationServiceAccountResource) Update(ctx context.Context, req reso
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodPut, applicationServiceAccountPath(plan.ApplicationID), map[string]string{"kind": plan.Kind.ValueString()}, nil); err != nil {
+	if err := r.api.Do(ctx, http.MethodPut, plan.endpoint(), map[string]string{"kind": plan.Kind.ValueString()}, nil); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne application service account", err)
 		return
 	}
@@ -100,11 +101,11 @@ func (r *applicationServiceAccountResource) Delete(ctx context.Context, req reso
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodDelete, applicationServiceAccountPath(state.ApplicationID), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.api.Do(ctx, http.MethodDelete, state.endpoint(), nil, nil); err != nil && !client.IsNotFound(err) {
 		addAPIError(&resp.Diagnostics, "Disable CentarisOne application service account", err)
 	}
 }
 
 func (r *applicationServiceAccountResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("application_id"), req, resp)
+	importInProject(ctx, req, resp, "application_slug")
 }

@@ -21,24 +21,22 @@ import (
 type oidcApplicationResource struct{ resourceClient }
 
 type oidcApplicationModel struct {
-	ID                     types.String `tfsdk:"id"`
 	ClientID               types.String `tfsdk:"client_id"`
-	ProjectID              types.String `tfsdk:"project_id"`
+	ProjectNumber          types.String `tfsdk:"project_number"`
 	Slug                   types.String `tfsdk:"slug"`
 	Name                   types.String `tfsdk:"name"`
 	ClientType             types.String `tfsdk:"client_type"`
 	Status                 types.String `tfsdk:"status"`
 	RedirectURIs           types.List   `tfsdk:"redirect_uris"`
 	PostLogoutRedirectURIs types.List   `tfsdk:"post_logout_redirect_uris"`
-	IdentityProviderIDs    types.Set    `tfsdk:"identity_provider_ids"`
+	IdentityProviders      types.Set    `tfsdk:"identity_providers"`
 	ClientSecret           types.String `tfsdk:"client_secret_wo"`
 	ClientSecretVersion    types.Int64  `tfsdk:"client_secret_version"`
 }
 
 type oidcApplicationRecord struct {
-	ID                     string   `json:"id"`
 	ClientID               string   `json:"client_id"`
-	ProjectID              string   `json:"project_id"`
+	ProjectNumber          string   `json:"project_number"`
 	Slug                   string   `json:"slug"`
 	Name                   string   `json:"name"`
 	Protocol               string   `json:"protocol"`
@@ -46,7 +44,11 @@ type oidcApplicationRecord struct {
 	Status                 string   `json:"status"`
 	RedirectURIs           []string `json:"redirect_uris"`
 	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris"`
-	IdentityProviderIDs    []string `json:"identity_provider_ids"`
+	IdentityProviders      []string `json:"identity_providers"`
+}
+
+func applicationsPath(project types.String) string {
+	return resourcePath("/projects", project) + "/applications"
 }
 
 func NewOIDCApplicationResource() resource.Resource { return &oidcApplicationResource{} }
@@ -63,19 +65,36 @@ func (r *oidcApplicationResource) Schema(_ context.Context, _ resource.SchemaReq
 	resp.Schema = schema.Schema{
 		Description: "An OIDC application in a CentarisOne project.",
 		Attributes: map[string]schema.Attribute{
-			"id":                        schema.StringAttribute{Computed: true, PlanModifiers: useState},
 			"client_id":                 schema.StringAttribute{Computed: true, PlanModifiers: useState},
-			"project_id":                schema.StringAttribute{Validators: uuidValidator, Required: true, PlanModifiers: replacement},
-			"slug":                      schema.StringAttribute{Required: true, PlanModifiers: replacement},
+			"project_number":            schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replacement},
+			"slug":                      schema.StringAttribute{Validators: slugValidator, Description: "Unique across all projects and never reused, also after the application is deleted.", Required: true, PlanModifiers: replacement},
 			"name":                      schema.StringAttribute{Validators: nameValidator, Required: true},
 			"client_type":               schema.StringAttribute{Validators: oneOf("public", "confidential"), Required: true, PlanModifiers: replacement, Description: "public or confidential."},
 			"status":                    schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
 			"redirect_uris":             schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
 			"post_logout_redirect_uris": schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
-			"identity_provider_ids":     schema.SetAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptySet},
+			"identity_providers":        schema.SetAttribute{Description: "Slugs of the sign-in providers the application offers.", Optional: true, Computed: true, ElementType: types.StringType, Default: emptySet},
 			"client_secret_wo":          schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Caller-supplied secret for confidential clients. Required on create or rotation."},
 			"client_secret_version":     schema.Int64Attribute{Optional: true, Description: "Positive revision of the write-only client secret. Increment to rotate its value."},
 		},
+	}
+}
+
+// ModifyPlan stops a replacement that would delete the application and then fail on its used slug.
+func (r *oidcApplicationResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var plan, state oidcApplicationModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	replaced := !plan.ProjectNumber.Equal(state.ProjectNumber) || !plan.ClientType.Equal(state.ClientType)
+	if replaced && plan.Slug.Equal(state.Slug) {
+		resp.Diagnostics.AddAttributeError(path.Root("slug"), "Replace CentarisOne OIDC application",
+			"Another project or client_type needs a new application, and a slug is never free again. Choose another slug.")
 	}
 }
 
@@ -84,9 +103,8 @@ func (record oidcApplicationRecord) populate(ctx context.Context, target *oidcAp
 		diags.AddError("CentarisOne application is not OIDC", "Only OIDC applications can be managed by this resource.")
 		return
 	}
-	target.ID = types.StringValue(record.ID)
 	target.ClientID = types.StringValue(record.ClientID)
-	target.ProjectID = types.StringValue(record.ProjectID)
+	target.ProjectNumber = types.StringValue(record.ProjectNumber)
 	target.Slug = types.StringValue(record.Slug)
 	target.Name = types.StringValue(record.Name)
 	target.ClientType = types.StringValue(record.ClientType)
@@ -97,7 +115,7 @@ func (record oidcApplicationRecord) populate(ctx context.Context, target *oidcAp
 	diags.Append(conversion...)
 	target.PostLogoutRedirectURIs, conversion = types.ListValueFrom(ctx, types.StringType, nonNilStrings(record.PostLogoutRedirectURIs))
 	diags.Append(conversion...)
-	target.IdentityProviderIDs, conversion = types.SetValueFrom(ctx, types.StringType, nonNilStrings(record.IdentityProviderIDs))
+	target.IdentityProviders, conversion = types.SetValueFrom(ctx, types.StringType, nonNilStrings(record.IdentityProviders))
 	diags.Append(conversion...)
 }
 
@@ -128,13 +146,13 @@ func applicationSettings(ctx context.Context, model oidcApplicationModel, diags 
 	var redirects, logout, providers []string
 	diags.Append(model.RedirectURIs.ElementsAs(ctx, &redirects, false)...)
 	diags.Append(model.PostLogoutRedirectURIs.ElementsAs(ctx, &logout, false)...)
-	diags.Append(model.IdentityProviderIDs.ElementsAs(ctx, &providers, false)...)
+	diags.Append(model.IdentityProviders.ElementsAs(ctx, &providers, false)...)
 	return map[string]any{
 		"name":                      model.Name.ValueString(),
 		"status":                    model.Status.ValueString(),
 		"redirect_uris":             nonNilStrings(redirects),
 		"post_logout_redirect_uris": nonNilStrings(logout),
-		"identity_provider_ids":     nonNilStrings(providers),
+		"identity_providers":        nonNilStrings(providers),
 	}
 }
 
@@ -149,7 +167,6 @@ func (r *oidcApplicationResource) Create(ctx context.Context, req resource.Creat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	input["project_id"] = plan.ProjectID.ValueString()
 	input["slug"] = plan.Slug.ValueString()
 	input["protocol"] = "oidc"
 	input["client_type"] = plan.ClientType.ValueString()
@@ -158,7 +175,7 @@ func (r *oidcApplicationResource) Create(ctx context.Context, req resource.Creat
 	}
 
 	var record oidcApplicationRecord
-	if err := r.api.Do(ctx, http.MethodPost, "/applications", input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPost, applicationsPath(plan.ProjectNumber), input, &record); err != nil {
 		addAPIError(&resp.Diagnostics, "Create CentarisOne OIDC application", err)
 		return
 	}
@@ -175,7 +192,7 @@ func (r *oidcApplicationResource) Read(ctx context.Context, req resource.ReadReq
 		return
 	}
 	var record oidcApplicationRecord
-	err := r.api.Do(ctx, http.MethodGet, resourcePath("/applications", state.ID), nil, &record)
+	err := r.api.Do(ctx, http.MethodGet, resourcePath(applicationsPath(state.ProjectNumber), state.Slug), nil, &record)
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -206,10 +223,10 @@ func (r *oidcApplicationResource) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	endpoint := resourcePath("/applications", plan.ID)
+	endpoint := resourcePath(applicationsPath(plan.ProjectNumber), plan.Slug)
 	changed := !plan.Name.Equal(prior.Name) || !plan.Status.Equal(prior.Status) ||
 		!plan.RedirectURIs.Equal(prior.RedirectURIs) || !plan.PostLogoutRedirectURIs.Equal(prior.PostLogoutRedirectURIs) ||
-		!plan.IdentityProviderIDs.Equal(prior.IdentityProviderIDs)
+		!plan.IdentityProviders.Equal(prior.IdentityProviders)
 	if changed {
 		input := applicationSettings(ctx, plan, &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {
@@ -243,11 +260,11 @@ func (r *oidcApplicationResource) Delete(ctx context.Context, req resource.Delet
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodDelete, resourcePath("/applications", state.ID), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.api.Do(ctx, http.MethodDelete, resourcePath(applicationsPath(state.ProjectNumber), state.Slug), nil, nil); err != nil && !client.IsNotFound(err) {
 		addAPIError(&resp.Diagnostics, "Delete CentarisOne OIDC application", err)
 	}
 }
 
 func (r *oidcApplicationResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+	importInProject(ctx, req, resp, "slug")
 }

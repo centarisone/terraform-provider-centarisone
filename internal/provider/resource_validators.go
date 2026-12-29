@@ -39,9 +39,19 @@ var nameValidator = []validator.String{stringCheck{
 	valid:       func(value string) bool { return value != "" && value == strings.TrimSpace(value) },
 }}
 
-var canonicalUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+var (
+	resourceNumber = regexp.MustCompile(`^[0-9]{16}$`)
+	slugPattern    = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+)
 
-var uuidValidator = []validator.String{stringCheck{
-	description: "Use the lowercase UUID returned by CentarisOne.",
-	valid:       canonicalUUID.MatchString,
+func isSlug(value string) bool { return len(value) <= 100 && slugPattern.MatchString(value) }
+
+var numberValidator = []validator.String{stringCheck{
+	description: "Use the 16-digit number that CentarisOne gave the resource.",
+	valid:       resourceNumber.MatchString,
+}}
+
+var slugValidator = []validator.String{stringCheck{
+	description: "Use only lowercase letters, digits and -, at most 100 characters.",
+	valid:       isSlug,
 }}

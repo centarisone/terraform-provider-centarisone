@@ -80,3 +80,21 @@ func clientReady(api adminAPI, diagnostics *diag.Diagnostics) bool {
 	diagnostics.AddError("CentarisOne provider is unconfigured", "Configure provider authentication before managing resources.")
 	return false
 }
+
+func importProjectNumber(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	if !resourceNumber.MatchString(req.ID) {
+		resp.Diagnostics.AddError("Invalid CentarisOne import ID", "Expected the 16-digit project number.")
+		return
+	}
+	resource.ImportStatePassthroughID(ctx, path.Root("project_number"), req, resp)
+}
+
+func importInProject(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse, attribute string) {
+	project, name, _ := strings.Cut(req.ID, ":")
+	if !resourceNumber.MatchString(project) || !isSlug(name) {
+		resp.Diagnostics.AddError("Invalid CentarisOne import ID", "Expected project_number:"+attribute+".")
+		return
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_number"), types.StringValue(project))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(attribute), types.StringValue(name))...)
+}

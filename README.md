@@ -74,7 +74,7 @@ resource "centarisone_project_domain" "shop" {
 
 Only an `operator` service account can manage it. The core must run with `CUSTOM_DOMAINS_ENABLED=true`, and DNS, the certificate and the proxy of the host must work first.
 
-Setting, replacing or removing the domain changes the issuer of every application of the project. People who are signed in sign in again. For a project with applications, CentarisOne refuses this without `confirm_issuer_change = true`. Removing uses the value of the last apply, so apply `true` in a run of its own before you remove or replace the domain. Import a domain by its project number.
+Setting, replacing or removing the domain changes the issuer of every application of the project. People who are signed in sign in again. For a project with applications, CentarisOne refuses this without `confirm_issuer_change = true`. Removing uses the value of the last apply, so apply `true` in a run of its own before you remove or replace the domain. Replacing removes the old domain first: when CentarisOne refuses the new host, because another project or CentarisOne itself uses it, the project is on the main issuer until a corrected apply. Import a domain by its project number.
 
 ## Operator organization subscriptions
 

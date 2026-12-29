@@ -12,7 +12,9 @@ import (
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -194,5 +196,70 @@ func TestProjectDomainKeepsWhatItMadeWhenTheStatusFails(t *testing.T) {
 	diags := run.create(domainModel("inactive", true))
 	if !diags.HasError() || run.model().Status.ValueString() != "active" {
 		t.Fatalf("diagnostics: %v, state: %v", diags, run.model())
+	}
+}
+
+func TestProjectDomainChecksTheHostInThePlan(t *testing.T) {
+	for host, valid := range map[string]bool{
+		"accounts.example.com": true, "xn--bcher-kva.example": true, "a-1.b2.example": true,
+		"": false, "localhost": false, "Accounts.example.com": false, "https://accounts.example.com": false,
+		"accounts.example.com:8443": false, "accounts.example.com/x": false, "accounts.example.com.": false,
+		"*.example.com": false, "10.0.0.7": false, "a.0x7f": false, "-a.example.com": false,
+		strings.Repeat("a.", 100) + "example": false,
+	} {
+		resp := validator.StringResponse{}
+		req := validator.StringRequest{Path: path.Root("host"), ConfigValue: types.StringValue(host)}
+		hostValidator[0].ValidateString(t.Context(), req, &resp)
+		if resp.Diagnostics.HasError() == valid {
+			t.Errorf("%q: %v", host, resp.Diagnostics)
+		}
+	}
+}
+
+func TestProjectDomainIsNotReplacedWhenTheConfirmationIsTakenBack(t *testing.T) {
+	other := func(confirm bool) projectDomainModel {
+		model := domainModel("active", confirm)
+		model.Host = types.StringValue("accounts.new.test")
+		return model
+	}
+	unknown := other(false)
+	unknown.Confirm = types.BoolUnknown()
+	for name, test := range map[string]struct {
+		state   bool
+		plan    projectDomainModel
+		refused bool
+	}{
+		"taken back":            {true, other(false), true},
+		"kept":                  {true, other(true), false},
+		"not known yet":         {true, unknown, false},
+		"never given":           {false, other(false), false},
+		"taken back, same host": {true, domainModel("active", false), false},
+	} {
+		run := newDomainRun(t, &domainCore{})
+		state := domainModel("active", test.state)
+		state.Issuer = types.StringValue("https://accounts.shop.test")
+		run.state.Set(t.Context(), state)
+		resp := resource.ModifyPlanResponse{}
+		run.resource.ModifyPlan(t.Context(), resource.ModifyPlanRequest{Plan: run.plan(test.plan), State: run.state}, &resp)
+		if resp.Diagnostics.HasError() != test.refused {
+			t.Errorf("%s: %v", name, resp.Diagnostics)
+		}
+	}
+}
+
+func TestProjectDomainPlansItsFirstAndLastRun(t *testing.T) {
+	run := newDomainRun(t, &domainCore{})
+	empty := tfsdk.State{Schema: run.state.Schema}
+	empty.RemoveResource(t.Context())
+	set := run.plan(domainModel("active", false))
+	for _, req := range []resource.ModifyPlanRequest{
+		{Plan: set, State: empty},
+		{Plan: tfsdk.Plan{Schema: empty.Schema, Raw: empty.Raw}, State: tfsdk.State{Schema: set.Schema, Raw: set.Raw}},
+	} {
+		resp := resource.ModifyPlanResponse{}
+		run.resource.ModifyPlan(t.Context(), req, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Errorf("%v", resp.Diagnostics)
+		}
 	}
 }

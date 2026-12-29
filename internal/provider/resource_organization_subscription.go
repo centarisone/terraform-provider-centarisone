@@ -11,8 +11,6 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
-	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -46,8 +44,8 @@ func (r *organizationSubscriptionResource) Schema(_ context.Context, _ resource.
 	resp.Schema = schema.Schema{
 		Description: "Adds a project to an existing organization. Removing a subscription from the operator organization requires an authorized human.",
 		Attributes: map[string]schema.Attribute{
-			"organization_number": schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
-			"project_number":      schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"organization_number": schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange},
+			"project_number":      schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange},
 		},
 	}
 }
@@ -98,8 +96,8 @@ func (r *organizationSubscriptionResource) Delete(ctx context.Context, req resou
 }
 
 func (r *organizationSubscriptionResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
-	org, project, ok := strings.Cut(req.ID, ":")
-	if !ok || !resourceNumber.MatchString(org) || !resourceNumber.MatchString(project) {
+	org, project, _ := strings.Cut(req.ID, ":")
+	if !resourceNumber.MatchString(org) || !resourceNumber.MatchString(project) {
 		resp.Diagnostics.AddError("Invalid CentarisOne subscription import ID", "Expected organization_number:project_number.")
 		return
 	}

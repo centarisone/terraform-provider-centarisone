@@ -10,10 +10,14 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
 )
+
+var replaceOnChange = []planmodifier.String{stringplanmodifier.RequiresReplace()}
 
 type adminAPI interface {
 	Do(context.Context, string, string, any, any) error

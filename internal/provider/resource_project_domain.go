@@ -59,16 +59,15 @@ func (r *projectDomainResource) Metadata(_ context.Context, req resource.Metadat
 }
 
 func (r *projectDomainResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
-	replace := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	resp.Schema = schema.Schema{
 		Description: "The sign-in domain of a project. Only an operator service account can manage it. The host must reach CentarisOne with a valid certificate before anyone signs in there.",
 		Attributes: map[string]schema.Attribute{
 			"project_number": schema.StringAttribute{
-				Required: true, PlanModifiers: replace, Description: "The 16-digit number of the project.",
+				Required: true, PlanModifiers: replaceOnChange, Description: "The 16-digit number of the project.",
 				Validators: numberValidator,
 			},
 			"host": schema.StringAttribute{
-				Required: true, PlanModifiers: replace, Validators: hostValidator,
+				Required: true, PlanModifiers: replaceOnChange, Validators: hostValidator,
 				Description: "The host in lowercase, without scheme or port. Another host replaces the domain.",
 			},
 			"status": schema.StringAttribute{

@@ -47,9 +47,11 @@ type oidcApplicationRecord struct {
 	IdentityProviders      []string `json:"identity_providers"`
 }
 
-func applicationsPath(project types.String) string {
-	return resourcePath("/projects", project) + "/applications"
+func (m oidcApplicationModel) collection() string {
+	return resourcePath("/projects", m.ProjectNumber) + "/applications"
 }
+
+func (m oidcApplicationModel) endpoint() string { return resourcePath(m.collection(), m.Slug) }
 
 func NewOIDCApplicationResource() resource.Resource { return &oidcApplicationResource{} }
 
@@ -58,7 +60,6 @@ func (r *oidcApplicationResource) Metadata(_ context.Context, req resource.Metad
 }
 
 func (r *oidcApplicationResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
-	replacement := []planmodifier.String{stringplanmodifier.RequiresReplace()}
 	useState := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	emptyList := listdefault.StaticValue(types.ListValueMust(types.StringType, nil))
 	emptySet := setdefault.StaticValue(types.SetValueMust(types.StringType, nil))
@@ -66,10 +67,10 @@ func (r *oidcApplicationResource) Schema(_ context.Context, _ resource.SchemaReq
 		Description: "An OIDC application in a CentarisOne project.",
 		Attributes: map[string]schema.Attribute{
 			"client_id":                 schema.StringAttribute{Computed: true, PlanModifiers: useState},
-			"project_number":            schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replacement},
-			"slug":                      schema.StringAttribute{Validators: slugValidator, Description: "Unique across all projects and never reused, also after the application is deleted.", Required: true, PlanModifiers: replacement},
+			"project_number":            schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange},
+			"slug":                      schema.StringAttribute{Validators: slugValidator, Description: "Unique across all projects and never reused, also after the application is deleted.", Required: true, PlanModifiers: replaceOnChange},
 			"name":                      schema.StringAttribute{Validators: nameValidator, Required: true},
-			"client_type":               schema.StringAttribute{Validators: oneOf("public", "confidential"), Required: true, PlanModifiers: replacement, Description: "public or confidential."},
+			"client_type":               schema.StringAttribute{Validators: oneOf("public", "confidential"), Required: true, PlanModifiers: replaceOnChange, Description: "public or confidential."},
 			"status":                    schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
 			"redirect_uris":             schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
 			"post_logout_redirect_uris": schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
@@ -175,7 +176,7 @@ func (r *oidcApplicationResource) Create(ctx context.Context, req resource.Creat
 	}
 
 	var record oidcApplicationRecord
-	if err := r.api.Do(ctx, http.MethodPost, applicationsPath(plan.ProjectNumber), input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPost, plan.collection(), input, &record); err != nil {
 		addAPIError(&resp.Diagnostics, "Create CentarisOne OIDC application", err)
 		return
 	}
@@ -192,7 +193,7 @@ func (r *oidcApplicationResource) Read(ctx context.Context, req resource.ReadReq
 		return
 	}
 	var record oidcApplicationRecord
-	err := r.api.Do(ctx, http.MethodGet, resourcePath(applicationsPath(state.ProjectNumber), state.Slug), nil, &record)
+	err := r.api.Do(ctx, http.MethodGet, state.endpoint(), nil, &record)
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -223,7 +224,7 @@ func (r *oidcApplicationResource) Update(ctx context.Context, req resource.Updat
 		return
 	}
 
-	endpoint := resourcePath(applicationsPath(plan.ProjectNumber), plan.Slug)
+	endpoint := plan.endpoint()
 	changed := !plan.Name.Equal(prior.Name) || !plan.Status.Equal(prior.Status) ||
 		!plan.RedirectURIs.Equal(prior.RedirectURIs) || !plan.PostLogoutRedirectURIs.Equal(prior.PostLogoutRedirectURIs) ||
 		!plan.IdentityProviders.Equal(prior.IdentityProviders)
@@ -260,7 +261,7 @@ func (r *oidcApplicationResource) Delete(ctx context.Context, req resource.Delet
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	if err := r.api.Do(ctx, http.MethodDelete, resourcePath(applicationsPath(state.ProjectNumber), state.Slug), nil, nil); err != nil && !client.IsNotFound(err) {
+	if err := r.api.Do(ctx, http.MethodDelete, state.endpoint(), nil, nil); err != nil && !client.IsNotFound(err) {
 		addAPIError(&resp.Diagnostics, "Delete CentarisOne OIDC application", err)
 	}
 }

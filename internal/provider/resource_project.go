@@ -40,7 +40,7 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 		Description: "A CentarisOne project managed by a platform operator.",
 		Attributes: map[string]schema.Attribute{
 			"project_number": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, Description: "The 16-digit number that CentarisOne gives the project."},
-			"slug":           schema.StringAttribute{Validators: slugValidator, Required: true, Description: "Unique and never reused, also after the project is deleted.", PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()}},
+			"slug":           schema.StringAttribute{Validators: slugValidator, Required: true, Description: "Unique and never reused, also after the project is deleted.", PlanModifiers: replaceOnChange},
 			"name":           schema.StringAttribute{Validators: nameValidator, Required: true},
 			"status":         schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
 		},

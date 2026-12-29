@@ -50,9 +50,13 @@ type statusError struct{ status int }
 
 func (e statusError) Error() string { return fmt.Sprintf("HTTP %d", e.status) }
 
-func IsNotFound(err error) bool {
+func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
+
+func IsConflict(err error) bool { return hasStatus(err, http.StatusConflict) }
+
+func hasStatus(err error, want int) bool {
 	var status statusError
-	return errors.As(err, &status) && status.status == http.StatusNotFound
+	return errors.As(err, &status) && status.status == want
 }
 
 func (c *Client) accessToken(ctx context.Context) (string, error) {

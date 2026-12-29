@@ -128,6 +128,7 @@ func configuredValue(value types.String, environmentVariable string) string {
 func (p *centarisOneProvider) Resources(_ context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewProjectResource,
+		NewProjectDomainResource,
 		NewOrganizationSubscriptionResource,
 		NewOIDCApplicationResource,
 		NewApplicationServiceAccountResource,

@@ -64,6 +64,7 @@ func (d *organizationDataSource) find(ctx context.Context, slug string) (*organi
 	if len(slug) > 1 { // CentarisOne refuses a shorter search.
 		query.Set("q", slug)
 	}
+	var found *organizationRecord
 	seen := map[string]bool{"": true}
 	for {
 		var page struct {
@@ -74,12 +75,16 @@ func (d *organizationDataSource) find(ctx context.Context, slug string) (*organi
 			return nil, err
 		}
 		for _, item := range page.Items {
-			if item.Slug == slug {
-				return &item, nil
+			if item.Slug != slug {
+				continue
 			}
+			if found != nil {
+				return nil, errors.New("More than one organization has slug " + slug + ". This provider needs a CentarisOne where a slug is unique on the whole server.")
+			}
+			found = &item
 		}
 		if page.NextPageToken == "" {
-			return nil, nil
+			return found, nil
 		}
 		if seen[page.NextPageToken] {
 			return nil, errors.New("the server repeated a page token")

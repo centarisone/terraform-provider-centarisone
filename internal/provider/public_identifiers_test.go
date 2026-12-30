@@ -333,7 +333,9 @@ func TestOrganizationIsFoundByItsSlug(t *testing.T) {
 	core := &adminCore{bodies: map[string]string{
 		search + "q=brand": `{"items":[` + organization(brandShop, "brand-2") + `],"next_page_token":"p2"}`,
 		"GET /organizations?page_size=100&page_token=p2&q=brand": `{"items":[` + organization(brandOther, "brand") + `],"next_page_token":""}`,
-		search + "q=single":  `{"items":[` + organization(brandOther, "single-2") + "," + organization(brandShop, "single") + `],"next_page_token":""}`,
+		search + "q=single": `{"items":[` + organization(brandOther, "single-2") + "," + organization(brandShop, "single") + `],"next_page_token":""}`,
+		search + "q=twice":  `{"items":[` + organization(brandShop, "twice") + `],"next_page_token":"p2"}`,
+		"GET /organizations?page_size=100&page_token=p2&q=twice": `{"items":[` + organization(brandOther, "twice") + `],"next_page_token":""}`,
 		search + "q=missing": `{"items":[],"next_page_token":""}`,
 		search + "q=loop":    `{"items":[],"next_page_token":"again"}`,
 		"GET /organizations?page_size=100&page_token=again&q=loop": `{"items":[],"next_page_token":"again"}`,
@@ -347,6 +349,7 @@ func TestOrganizationIsFoundByItsSlug(t *testing.T) {
 		"on the second page":    {"brand", brandOther, ""},
 		"one character":         {"a", brandShop, ""},
 		"no match":              {"missing", "", "No visible organization"},
+		"two with one slug":     {"twice", "", "More than one organization"},
 		"repeated page":         {"loop", "", "repeated a page token"},
 	} {
 		config := tfsdk.State{Schema: described.Schema}

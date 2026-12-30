@@ -260,7 +260,11 @@ func (r *oidcApplicationResource) Update(ctx context.Context, req resource.Updat
 		if err := r.api.Do(ctx, http.MethodPost, endpoint+"/rotate-secret", input, nil); err != nil {
 			plan.ClientSecretVersion = prior.ClientSecretVersion
 			resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
-			addAPIError(&resp.Diagnostics, "Rotate CentarisOne OIDC client secret", err)
+			detail := err.Error()
+			if client.IsUnconfirmed(err) {
+				detail += "\n\nCentarisOne may already use the new secret. Apply again to set it for certain."
+			}
+			resp.Diagnostics.AddError("Rotate CentarisOne OIDC client secret", detail)
 			return
 		}
 	}

@@ -2,12 +2,16 @@ package client
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -105,6 +109,57 @@ func TestErrorHidesSecrets(t *testing.T) {
 		if strings.Contains(err.Error(), secret) {
 			t.Errorf("the error shows %s", secret)
 		}
+	}
+}
+
+func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
+	const secret = `se"cret+of/the%app`
+	forms := []string{
+		secret, url.QueryEscape(secret), strconv.Quote(secret),
+		base64.StdEncoding.EncodeToString([]byte(secret)), basicCredentials("test-client", "test-secret"),
+	}
+	body, err := json.Marshal(map[string]string{"message": strings.Join(forms, " ")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = answering(t, 400, string(body)).Do(t.Context(), http.MethodPost, "/projects/1/applications", map[string]string{"client_secret": secret}, nil)
+	for _, form := range forms {
+		if err == nil || strings.Contains(err.Error(), form) {
+			t.Errorf("the error shows %s", form)
+		}
+	}
+}
+
+func TestErrorIsSafeForATerminal(t *testing.T) {
+	body, err := json.Marshal(map[string]any{
+		"message": "red\x1b[31m\x07\r" + strings.Repeat("m", 2*maxShown),
+		"errors":  slices.Repeat([]FieldError{{Field: "slug", Message: "taken"}}, 2*maxFields),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = answering(t, 400, string(body)).Do(t.Context(), http.MethodPost, "/projects", nil, nil)
+	if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07\r") || len(err.Error()) > 2*maxShown || strings.Count(err.Error(), "taken") != maxFields {
+		t.Fatalf("err = %q", err)
+	}
+	if got := shown("req-\xff", nil); got != "req-?" {
+		t.Fatalf("request ID = %q", got)
+	}
+}
+
+func TestCredentialsAreFormEncoded(t *testing.T) {
+	api, err := New("https://id.example.test", "test-client", "a+b%c d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent string
+	api.httpClient.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+		_, sent, _ = req.BasicAuth()
+		return response(401, ""), nil
+	})
+	_ = api.Do(t.Context(), http.MethodGet, "/projects", nil, nil)
+	if sent != "a%2Bb%25c+d" {
+		t.Fatalf("sent %q", sent)
 	}
 }
 

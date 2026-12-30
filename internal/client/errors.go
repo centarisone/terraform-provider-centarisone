@@ -1,16 +1,24 @@
 package client
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
-const redacted = "[redacted]"
+const (
+	redacted  = "[redacted]"
+	maxShown  = 1000
+	maxFields = 20
+)
 
 type Error struct {
 	Status    int
@@ -62,22 +70,38 @@ func parseError(response *http.Response, body []byte, secrets []string) *Error {
 		Message string       `json:"message"`
 		Errors  []FieldError `json:"errors"`
 	}
-	answer := &Error{Status: response.StatusCode, RequestID: hide(response.Header.Get("X-Request-Id"), secrets), retryAfter: retryAfter(response.Header)}
+	answer := &Error{Status: response.StatusCode, RequestID: shown(response.Header.Get("X-Request-Id"), secrets), retryAfter: retryAfter(response.Header)}
 	if json.Unmarshal(body, &envelope) != nil {
 		return answer
 	}
-	answer.Code, answer.Message = hide(envelope.Code, secrets), hide(envelope.Message, secrets)
-	for _, field := range envelope.Errors {
-		answer.Fields = append(answer.Fields, FieldError{hide(field.Field, secrets), hide(field.Message, secrets)})
+	answer.Code, answer.Message = shown(envelope.Code, secrets), shown(envelope.Message, secrets)
+	for _, field := range envelope.Errors[:min(len(envelope.Errors), maxFields)] {
+		answer.Fields = append(answer.Fields, FieldError{shown(field.Field, secrets), shown(field.Message, secrets)})
 	}
 	return answer
 }
 
-func hide(text string, secrets []string) string {
-	for _, secret := range secrets {
-		if secret != "" {
-			text = strings.ReplaceAll(text, secret, redacted)
+func shown(text string, secrets []string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
 		}
+		return r
+	}, strings.ToValidUTF8(text, "?"))
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		quoted := strconv.Quote(secret)
+		for _, form := range []string{
+			secret, url.QueryEscape(secret), url.PathEscape(secret), quoted[1 : len(quoted)-1],
+			base64.StdEncoding.EncodeToString([]byte(secret)), base64.RawURLEncoding.EncodeToString([]byte(secret)),
+		} {
+			text = strings.ReplaceAll(text, form, redacted)
+		}
+	}
+	if runes := []rune(text); len(runes) > maxShown {
+		text = string(runes[:maxShown]) + "..."
 	}
 	return text
 }

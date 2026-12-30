@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -58,7 +59,7 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", errors.New("construct token request")
 	}
-	request.SetBasicAuth(c.clientID, c.clientSecret)
+	request.Header.Set("Authorization", "Basic "+basicCredentials(c.clientID, c.clientSecret))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
@@ -79,6 +80,10 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	lifetime := time.Duration(token.ExpiresIn) * time.Second
 	c.expires = time.Now().Add(lifetime - min(lifetime/10, 30*time.Second))
 	return c.token, nil
+}
+
+func basicCredentials(id, secret string) string {
+	return base64.StdEncoding.EncodeToString([]byte(url.QueryEscape(id) + ":" + url.QueryEscape(secret)))
 }
 
 func (c *Client) Do(ctx context.Context, method, path string, input, output any) error {
@@ -151,7 +156,7 @@ func (c *Client) send(ctx context.Context, method, path, key string, payload []b
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return parseError(response, body, append(secretsIn(payload), token, c.clientSecret))
+		return parseError(response, body, append(secretsIn(payload), token, c.clientSecret, basicCredentials(c.clientID, c.clientSecret)))
 	}
 	if err != nil {
 		return lost("read CentarisOne API answer", err)

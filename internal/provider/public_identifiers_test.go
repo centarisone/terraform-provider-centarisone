@@ -206,8 +206,16 @@ func TestCreateWithoutAnAnswerTellsHowToImport(t *testing.T) {
 			t.Errorf("diagnostics: %v", diags)
 		}
 	}
+	rotated := newResourceRun(t, &oidcApplicationResource{resourceClient{api: unconfirmed}})
+	rotated.ok(rotated.state.Set(t.Context(), applicationPlan("Shop API", 1)))
+	diags := rotated.update(applicationPlan("Shop API", 2))
+	var version types.Int64
+	rotated.ok(rotated.state.GetAttribute(t.Context(), path.Root("client_secret_version"), &version))
+	if !diags.HasError() || !strings.Contains(diags[0].Detail(), "may already use the new secret") || version.ValueInt64() != 1 {
+		t.Errorf("rotation: %v, version %v", diags, version)
+	}
 	project := newResourceRun(t, &projectResource{resourceClient{api: unconfirmed}})
-	diags := project.create(projectModel{types.StringUnknown(), types.StringValue("shop"), types.StringValue("Shop"), types.StringValue("active")})
+	diags = project.create(projectModel{types.StringUnknown(), types.StringValue("shop"), types.StringValue("Shop"), types.StringValue("active")})
 	if !diags.HasError() || !strings.Contains(diags[0].Detail(), "import it with its project number") {
 		t.Errorf("project: %v", diags)
 	}

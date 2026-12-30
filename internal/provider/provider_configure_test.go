@@ -3,7 +3,7 @@ package provider
 import (
 	"testing"
 
-	"github.com/centarisone/centarisone-go"
+	"github.com/centarisone/terraform-provider-centarisone/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -17,8 +17,6 @@ func clearAuthEnv(t *testing.T) {
 		"CENTARISONE_ISSUER",
 		"CENTARISONE_CLIENT_ID",
 		"CENTARISONE_CLIENT_SECRET",
-		"CENTARIS_API_KEY",
-		"CENTARIS_ENDPOINT",
 	} {
 		t.Setenv(key, "")
 	}
@@ -45,43 +43,29 @@ func configureProvider(t *testing.T, values map[string]string) provider.Configur
 	return *resp
 }
 
-func TestConfigureAuthSets(t *testing.T) {
-	oidc := map[string]string{
+func TestConfigureNeedsAServiceAccount(t *testing.T) {
+	account := map[string]string{
 		"issuer":        "https://id.example.test",
 		"client_id":     "client",
 		"client_secret": "secret",
-	}
-	both := map[string]string{
-		"issuer":        "https://id.example.test",
-		"client_id":     "client",
-		"client_secret": "secret",
-		"api_key":       "sk_test_both",
-		"endpoint":      "https://api.example.test",
 	}
 	tests := []struct {
-		name     string
-		values   map[string]string
-		env      map[string]string
-		wantOIDC bool
-		wantSDK  bool
-		wantErr  bool
+		name    string
+		values  map[string]string
+		env     map[string]string
+		wantErr bool
 	}{
-		{name: "oidc only", values: oidc, wantOIDC: true},
-		{name: "api key only", values: map[string]string{"api_key": "sk_test_only"}, wantSDK: true},
-		{name: "both", values: both, wantOIDC: true, wantSDK: true},
-		{name: "partial oidc", values: map[string]string{"issuer": "https://id.example.test", "client_id": "client", "api_key": "sk_test_partial"}, wantErr: true},
-		{name: "neither", wantErr: true},
-		{name: "endpoint only", values: map[string]string{"endpoint": "https://api.example.test"}, wantErr: true},
+		{name: "all three", values: account},
+		{name: "one is missing", values: map[string]string{"issuer": "https://id.example.test", "client_id": "client"}, wantErr: true},
+		{name: "none", wantErr: true},
 		{
-			name: "oidc from env",
+			name: "from the environment",
 			env: map[string]string{
 				"CENTARISONE_ISSUER":        "https://id.example.test",
 				"CENTARISONE_CLIENT_ID":     "client",
 				"CENTARISONE_CLIENT_SECRET": "secret",
 			},
-			wantOIDC: true,
 		},
-		{name: "api key from env", env: map[string]string{"CENTARIS_API_KEY": "sk_test_env"}, wantSDK: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -92,24 +76,30 @@ func TestConfigureAuthSets(t *testing.T) {
 			resp := configureProvider(t, test.values)
 			if test.wantErr {
 				if !resp.Diagnostics.HasError() || resp.ResourceData != nil || resp.DataSourceData != nil {
-					t.Fatalf("expected a diagnostic and no clients, data=%T", resp.ResourceData)
+					t.Fatalf("expected a diagnostic and no client, data=%T", resp.ResourceData)
 				}
 				return
 			}
 			if resp.Diagnostics.HasError() {
 				t.Fatalf("diagnostics: %v", resp.Diagnostics)
 			}
-			clients, ok := resp.ResourceData.(*providerClients)
-			if !ok {
+			if _, ok := resp.ResourceData.(*client.Client); !ok {
 				t.Fatalf("ResourceData type %T", resp.ResourceData)
 			}
-			if _, ok := resp.DataSourceData.(*providerClients); !ok {
+			if _, ok := resp.DataSourceData.(*client.Client); !ok {
 				t.Fatalf("DataSourceData type %T", resp.DataSourceData)
 			}
-			if (clients.OIDC != nil) != test.wantOIDC || (clients.SDK != nil) != test.wantSDK {
-				t.Fatalf("oidc set=%t sdk set=%t", clients.OIDC != nil, clients.SDK != nil)
-			}
 		})
+	}
+}
+
+func TestProviderHasNoAPIKey(t *testing.T) {
+	var described provider.SchemaResponse
+	(&centarisOneProvider{}).Schema(t.Context(), provider.SchemaRequest{}, &described)
+	for _, name := range []string{"api_key", "endpoint"} {
+		if _, found := described.Schema.Attributes[name]; found {
+			t.Errorf("the provider still has %s", name)
+		}
 	}
 }
 
@@ -119,30 +109,23 @@ func TestConfigureRejectsInvalidIssuer(t *testing.T) {
 		"issuer":        "http://id.example.test",
 		"client_id":     "client",
 		"client_secret": "secret",
-		"api_key":       "sk_test_invalid_issuer",
 	})
 	if !resp.Diagnostics.HasError() || resp.ResourceData != nil {
 		t.Fatal("expected a diagnostic for an invalid issuer")
 	}
 }
 
-func TestExistingResourceRequiresOIDCClient(t *testing.T) {
-	clearAuthEnv(t)
-	resp := configureProvider(t, map[string]string{"api_key": "sk_test_only"})
-	if resp.Diagnostics.HasError() {
-		t.Fatal(resp.Diagnostics)
-	}
-
+func TestResourceRefusesAnotherClient(t *testing.T) {
 	project := &projectResource{}
 	var configured resource.ConfigureResponse
-	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: resp.ResourceData}, &configured)
+	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: "wrong"}, &configured)
 	if !configured.Diagnostics.HasError() || project.api != nil {
-		t.Fatal("expected AddError and no OIDC client")
+		t.Fatal("expected AddError and no client")
 	}
 
 	source := &organizationDataSource{}
 	var sourceConfigured datasource.ConfigureResponse
-	source.Configure(t.Context(), datasource.ConfigureRequest{ProviderData: resp.DataSourceData}, &sourceConfigured)
+	source.Configure(t.Context(), datasource.ConfigureRequest{ProviderData: "wrong"}, &sourceConfigured)
 	if !sourceConfigured.Diagnostics.HasError() || source.api != nil {
 		t.Fatal("expected the data source to AddError")
 	}
@@ -165,7 +148,7 @@ func TestExistingResourceRequiresOIDCClient(t *testing.T) {
 	}
 }
 
-func TestExistingResourceAcceptsOIDCClient(t *testing.T) {
+func TestResourceTakesTheConfiguredClient(t *testing.T) {
 	clearAuthEnv(t)
 	resp := configureProvider(t, map[string]string{
 		"issuer":        "https://id.example.test",
@@ -179,15 +162,6 @@ func TestExistingResourceAcceptsOIDCClient(t *testing.T) {
 	var configured resource.ConfigureResponse
 	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: resp.ResourceData}, &configured)
 	if configured.Diagnostics.HasError() || project.api == nil {
-		t.Fatal("expected the OIDC client")
-	}
-}
-
-func TestConfiguredClientRejectsSDKClientAlone(t *testing.T) {
-	project := &projectResource{}
-	var configured resource.ConfigureResponse
-	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: centarisone.NewClient("sk_test_wrong")}, &configured)
-	if !configured.Diagnostics.HasError() || project.api != nil {
-		t.Fatal("expected AddError when ResourceData is only the SDK client")
+		t.Fatal("expected the configured client")
 	}
 }

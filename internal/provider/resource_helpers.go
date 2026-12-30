@@ -2,11 +2,9 @@ package provider
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 
-	"github.com/centarisone/centarisone-go"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -37,36 +35,12 @@ func configuredClient(data any, diagnostics *diag.Diagnostics) *client.Client {
 	if data == nil {
 		return nil
 	}
-	clients, ok := data.(*providerClients)
-	if !ok || clients.OIDC == nil {
-		diagnostics.AddError("CentarisOne OIDC client is not configured", "Set issuer, client_id, and client_secret before managing this resource. An API key does not authenticate /api/v1.")
+	api, ok := data.(*client.Client)
+	if !ok {
+		diagnostics.AddError("CentarisOne client is not configured", "Set issuer, client_id, and client_secret before managing this resource.")
 		return nil
 	}
-	return clients.OIDC
-}
-
-func addSDKError(diagnostics *diag.Diagnostics, summary string, err error) {
-	var apiErr *centarisone.Error
-	if !errors.As(err, &apiErr) {
-		diagnostics.AddError(summary, err.Error())
-		return
-	}
-	detail := apiErr.Message
-	if detail == "" {
-		detail = apiErr.Error()
-	}
-	if apiErr.RequestID != "" && !strings.Contains(detail, apiErr.RequestID) {
-		detail += " (request_id=" + apiErr.RequestID + ")"
-	}
-	param := ""
-	if apiErr.Param != nil {
-		param = *apiErr.Param
-	}
-	if param == "api_key" || param == "endpoint" {
-		diagnostics.AddAttributeError(path.Root(param), summary, detail)
-		return
-	}
-	diagnostics.AddError(summary, detail)
+	return api
 }
 
 func resourcePath(collection string, id types.String) string {

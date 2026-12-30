@@ -1,5 +1,4 @@
 /.dev/
-.codegen/
 
 # Local specs; they live in the working tree, not the remote.
 docs/specs/

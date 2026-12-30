@@ -2,9 +2,7 @@
 
 This provider manages the CentarisOne resources needed for an internal product bootstrap. It uses OAuth client credentials. CentarisOne enforces the permissions of the configured service account.
 
-Go module: `github.com/centarisone/terraform-provider-centarisone`. Terraform source address: `centarisone/centarisone`. GitHub is empty until `gas push provider`, so local use goes through `dev_overrides`.
-
-`go.mod` has a temporary `replace` of `github.com/centarisone/centarisone-go` to `../centarisone-go`. Remove that `replace` before `gas push provider`, after `gas push go sdk`.
+Go module: `github.com/centarisone/terraform-provider-centarisone`. Terraform source address: `centarisone/centarisone`. It is not published yet, so local use goes through `dev_overrides`.
 
 ## Local development
 
@@ -42,25 +40,11 @@ terraform {
 }
 
 provider "centarisone" {
-  # Existing /api/v1 resources use the OIDC service account.
-  # The local core issuer listens on this port. GetSession is not served there.
   # issuer = "http://127.0.0.1:20010"
-
-  # The public API uses an API key. endpoint defaults to https://api.centarisone.com.
-  # api_key  = "sk_test_example"
-  # endpoint = "https://api.centarisone.com"
 }
 ```
 
-Set `CENTARISONE_ISSUER`, `CENTARISONE_CLIENT_ID`, and `CENTARISONE_CLIENT_SECRET` for existing resources. Set `CENTARIS_API_KEY` for the public API, and optionally `CENTARIS_ENDPOINT` (default `https://api.centarisone.com`). Pass secrets from the environment or from ephemeral Terraform values. Use a disposable instance for integration tests. The issuer must use HTTPS, except for a loopback development instance. `http://127.0.0.1:20010` is that local core port for `/api/v1`.
-
-Generate provider code from the OpenAPI hub into `internal/generated/` only. This does not replace the hand-written resources.
-
-```sh
-make codegen-local
-```
-
-`make codegen-local` reads `../openapi/openapi.yaml`. `make codegen` downloads `https://raw.githubusercontent.com/centarisone/openapi/main/openapi.yaml`. That download fails until the OpenAPI repository is pushed. A failed download is not committed.
+Set `CENTARISONE_ISSUER`, `CENTARISONE_CLIENT_ID`, and `CENTARISONE_CLIENT_SECRET` of a service account. Pass secrets from the environment or from ephemeral Terraform values. Use a disposable instance for integration tests. The issuer must use HTTPS, except for a loopback development instance. `http://127.0.0.1:20010` is a core on this machine.
 
 ## Sign-in domain of a project
 

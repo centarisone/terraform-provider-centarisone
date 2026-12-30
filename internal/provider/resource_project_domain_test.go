@@ -114,7 +114,7 @@ func TestProjectDomainLifecycle(t *testing.T) {
 	if diags := run.update(unconfirmed); diags.HasError() || run.model() != unconfirmed {
 		t.Fatalf("update of the confirmation: %v, %v", diags, run.model())
 	}
-	if diags := run.delete(); !diags.HasError() || !strings.Contains(diags[0].Detail(), "confirm_issuer_change = true") || core.host == "" {
+	if diags := run.delete(); !diags.HasError() || !strings.Contains(diags[0].Detail(), "\n\n"+confirmHint) || core.host == "" {
 		t.Fatalf("unconfirmed delete: %v", diags)
 	}
 	run.update(issued)

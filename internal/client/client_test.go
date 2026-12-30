@@ -113,33 +113,47 @@ func TestErrorHidesSecrets(t *testing.T) {
 }
 
 func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
-	const secret = `se"cret+of/the%app`
-	forms := []string{
-		secret, url.QueryEscape(secret), strconv.Quote(secret),
-		base64.StdEncoding.EncodeToString([]byte(secret)), basicCredentials("test-client", "test-secret"),
-	}
-	body, err := json.Marshal(map[string]string{"message": strings.Join(forms, " ")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = answering(t, 400, string(body)).Do(t.Context(), http.MethodPost, "/projects/1/applications", map[string]string{"client_secret": secret}, nil)
-	for _, form := range forms {
-		if err == nil || strings.Contains(err.Error(), form) {
-			t.Errorf("the error shows %s", form)
+	const secret = `~~~???se"cret+of/the%app x`
+	const credentials = "test-client1:test-secret"
+	api := answering(t, 400, "")
+	api.clientID = "test-client1"
+	tokens := api.httpClient.Transport
+	for name, form := range map[string]string{
+		"plain":       secret,
+		"query":       url.QueryEscape(secret),
+		"path":        url.PathEscape(secret),
+		"quoted":      strconv.Quote(secret),
+		"base64":      base64.StdEncoding.EncodeToString([]byte(secret)),
+		"base64 URL":  base64.RawURLEncoding.EncodeToString([]byte(secret)),
+		"credentials": base64.StdEncoding.EncodeToString([]byte(credentials)),
+	} {
+		body, err := json.Marshal(map[string]string{"message": "<" + form + ">"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		api.httpClient.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/oauth/v2/token" {
+				return tokens.RoundTrip(req)
+			}
+			return response(400, string(body)), nil
+		})
+		err = api.Do(t.Context(), http.MethodPost, "/projects/1/applications", map[string]string{"client_secret": secret}, nil)
+		if err == nil || err.Error() != "HTTP 400: <[redacted]>" && err.Error() != `HTTP 400: <"[redacted]">` {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
 
 func TestErrorIsSafeForATerminal(t *testing.T) {
 	body, err := json.Marshal(map[string]any{
-		"message": "red\x1b[31m\x07\r" + strings.Repeat("m", 2*maxShown),
+		"message": "red\x1b[31m\x07\r\u202e" + strings.Repeat("m", 2*maxShown),
 		"errors":  slices.Repeat([]FieldError{{Field: "slug", Message: "taken"}}, 2*maxFields),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	err = answering(t, 400, string(body)).Do(t.Context(), http.MethodPost, "/projects", nil, nil)
-	if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07\r") || len(err.Error()) > 2*maxShown || strings.Count(err.Error(), "taken") != maxFields {
+	if err == nil || strings.ContainsAny(err.Error(), "\x1b\x07\r\u202e") || len(err.Error()) > 2*maxShown || strings.Count(err.Error(), "taken") != maxFields {
 		t.Fatalf("err = %q", err)
 	}
 	if got := shown("req-\xff", nil); got != "req-?" {

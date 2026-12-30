@@ -83,7 +83,7 @@ func parseError(response *http.Response, body []byte, secrets []string) *Error {
 
 func shown(text string, secrets []string) string {
 	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
 			return ' '
 		}
 		return r

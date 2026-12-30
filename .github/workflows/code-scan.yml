@@ -1,0 +1,53 @@
+name: code-scan
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: code-scan-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+  SEMGREP_IMAGE: semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+  # semgrep/semgrep-rules, develop on 2026-12-14.
+  SEMGREP_RULES: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3
+
+jobs:
+  scan:
+    name: gitleaks and semgrep
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Base of the merge commit
+        run: |
+          git rev-parse --verify --quiet "HEAD^2" || { echo "HEAD is not a merge commit"; exit 1; }
+          echo "BASE=$(git rev-parse --verify "HEAD^1")" >> "$GITHUB_ENV"
+
+      # gitleaks passes on a range that git refuses, so rev-list fails first.
+      - name: gitleaks
+        run: |
+          git rev-list --count "$BASE..HEAD"
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" "$GITLEAKS_IMAGE" \
+            git /repo --log-opts="--text --diff-merges=first-parent $BASE..HEAD" --redact --verbose --no-banner
+
+      - name: semgrep
+        if: ${{ !cancelled() && env.BASE != '' }}
+        run: |
+          rules="$RUNNER_TEMP/semgrep-rules"
+          git init --quiet "$rules"
+          git -C "$rules" fetch --quiet --depth 1 https://github.com/semgrep/semgrep-rules "$SEMGREP_RULES"
+          git -C "$rules" checkout --quiet FETCH_HEAD
+          docker run --rm --network none -v "$GITHUB_WORKSPACE:/src" -v "$rules:/rules:ro" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --metrics=off --disable-version-check --error --baseline-commit "$BASE" \
+            --config /rules/go --config /rules/yaml/github-actions

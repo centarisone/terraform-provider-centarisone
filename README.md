@@ -124,3 +124,20 @@ CentarisOne makes the project and the organization Platform itself, with the app
 CentarisOne authorizes an operator service account to add a product subscription. Removing a subscription while its project still exists requires a principal that the server permits to remove it. An operator service account can therefore encounter a permission error when Terraform tries to remove an individual subscription. Coordinate that removal with the instance operator before planning a teardown that contains the subscription resource.
 
 Use one locked bootstrap state and run only one writer for the operator organization's subscriptions. Do not edit those subscriptions through another Terraform state, the API, or the console while an apply is running. The API currently replaces the full list, so a separate writer could overwrite a concurrent change. Supporting concurrent writers requires an atomic subscription endpoint or conditional updates in CentarisOne.
+
+## Release
+
+release-please opens a release pull request on `main`.
+
+1. Read the release pull request.
+2. Merge the release pull request. release-please then makes the tag `v<version>` and a draft release.
+3. Wait until the job `build` of the workflow `.github/workflows/publish.yml` passes.
+4. Approve the deployment to the environment `release` within 30 days.
+
+The job `publish` then signs the checksums, adds the files to the draft release and publishes it. Do not publish the draft by hand. Nobody can move or delete a tag.
+
+If the workflow fails:
+
+- If the cause is temporary, run the failed jobs again. Then approve the deployment again.
+- If the GPG key or its passphrase is wrong, correct the secret in the environment `release`. Then run the failed jobs again.
+- If the code or the workflow has an error, merge a `fix` commit into `main`. Then release the next version.

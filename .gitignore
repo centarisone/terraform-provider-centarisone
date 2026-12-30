@@ -5,3 +5,6 @@ docs/specs/
 
 # Local provider binary from `go build` at the repo root.
 /terraform-provider-centarisone
+
+# Output of GoReleaser.
+/dist/

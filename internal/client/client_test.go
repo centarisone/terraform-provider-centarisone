@@ -2,11 +2,15 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -106,6 +110,120 @@ func TestErrorHidesSecrets(t *testing.T) {
 func TestErrorLeavesOutABodyThatIsNotOfCentarisOne(t *testing.T) {
 	err := answering(t, 404, "<html>proxy</html>").Do(t.Context(), http.MethodGet, "/projects/missing", nil, nil)
 	if !IsNotFound(err) || strings.Contains(err.Error(), "proxy") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+func respond(status int, body string, header http.Header) func() (*http.Response, error) {
+	return func() (*http.Response, error) {
+		answer := response(status, body)
+		answer.Header = header
+		return answer, nil
+	}
+}
+
+func TestWritesAreTriedAgainWithTheSameKey(t *testing.T) {
+	const made = `{"data":{"id":"1"}}`
+	limited := respond(429, `{"code":"rate_limited"}`, http.Header{"Retry-After": {"7"}})
+	busy := respond(409, `{"code":"key_in_progress"}`, nil)
+	down := respond(503, "", http.Header{"Retry-After": {"3600"}})
+	good := respond(201, made, nil)
+	gone := func() (*http.Response, error) { return nil, io.ErrUnexpectedEOF }
+	unreachable := func() (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Err: errors.New("refused")}
+	}
+	tests := []struct {
+		name            string
+		answers         []func() (*http.Response, error)
+		waits           []time.Duration
+		wantErr         bool
+		wantUnconfirmed bool
+	}{
+		{name: "rate limit", answers: []func() (*http.Response, error){limited, good}, waits: []time.Duration{7 * time.Second}},
+		{name: "still running", answers: []func() (*http.Response, error){gone, busy, good}, waits: []time.Duration{time.Second, 2 * time.Second}},
+		{name: "a long wait is cut", answers: []func() (*http.Response, error){down, good}, waits: []time.Duration{time.Minute}},
+		{name: "never an answer", answers: []func() (*http.Response, error){gone, gone, gone}, waits: []time.Duration{time.Second, 2 * time.Second}, wantErr: true, wantUnconfirmed: true},
+		{name: "refused after a lost answer", answers: []func() (*http.Response, error){gone, respond(409, `{"code":"conflict"}`, nil)}, waits: []time.Duration{time.Second}, wantErr: true, wantUnconfirmed: true},
+		{name: "never reached", answers: []func() (*http.Response, error){unreachable, unreachable, unreachable}, waits: []time.Duration{time.Second, 2 * time.Second}, wantErr: true},
+		{name: "refused", answers: []func() (*http.Response, error){respond(422, "{}", nil)}, wantErr: true},
+		{name: "server error", answers: []func() (*http.Response, error){respond(500, "{}", nil)}, wantErr: true, wantUnconfirmed: true},
+		{name: "unreadable success", answers: []func() (*http.Response, error){respond(201, "", nil)}, wantErr: true, wantUnconfirmed: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			api := answering(t, 200, "")
+			tokens := api.httpClient.Transport
+			var keys []string
+			api.httpClient.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/oauth/v2/token" {
+					return tokens.RoundTrip(req)
+				}
+				if body, _ := io.ReadAll(req.Body); string(body) != `{"slug":"shop"}` {
+					t.Errorf("body of try %d: %s", len(keys)+1, body)
+				}
+				keys = append(keys, req.Header.Get("Idempotency-Key"))
+				return test.answers[len(keys)-1]()
+			})
+			var waits []time.Duration
+			api.wait = func(_ context.Context, delay time.Duration) error {
+				waits = append(waits, delay)
+				return nil
+			}
+			var made struct{ ID string }
+			err := api.Do(t.Context(), http.MethodPost, "/projects", map[string]string{"slug": "shop"}, &made)
+			if (err != nil) != test.wantErr || IsUnconfirmed(err) != test.wantUnconfirmed {
+				t.Fatalf("err = %v, unconfirmed = %t", err, IsUnconfirmed(err))
+			}
+			if len(keys) != len(test.answers) || keys[0] == "" || len(slices.Compact(keys)) != 1 {
+				t.Errorf("keys = %q", keys)
+			}
+			if !slices.Equal(waits, test.waits) {
+				t.Errorf("waits = %v", waits)
+			}
+		})
+	}
+}
+
+func TestEachWriteHasItsOwnKeyAndReadsHaveNone(t *testing.T) {
+	api := answering(t, 200, `{"data":{}}`)
+	answers := api.httpClient.Transport
+	var keys []string
+	api.httpClient.Transport = transportFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/oauth/v2/token" {
+			keys = append(keys, req.Header.Get("Idempotency-Key"))
+		}
+		return answers.RoundTrip(req)
+	})
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPost} {
+		if err := api.Do(t.Context(), method, "/projects", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if keys[0] != "" || keys[1] == "" || keys[1] == keys[2] {
+		t.Fatalf("keys = %q", keys)
+	}
+}
+
+func TestTokenRequestIsTriedAgainOnlyWhenThatCanHelp(t *testing.T) {
+	for status, want := range map[int]int{401: 1, 429: 3, 503: 3} {
+		api := answering(t, 200, "")
+		tries := 0
+		api.httpClient.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
+			tries++
+			return response(status, `{"error_description":"test-secret"}`), nil
+		})
+		api.wait = func(context.Context, time.Duration) error { return nil }
+		err := api.Do(t.Context(), http.MethodPost, "/projects", nil, nil)
+		if tries != want || err == nil || IsUnconfirmed(err) || err.Error() != fmt.Sprintf("CentarisOne token request: HTTP %d", status) {
+			t.Errorf("HTTP %d: %d tries, err = %v", status, tries, err)
+		}
+	}
+}
+
+func TestACancelledRunStopsWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := sleep(ctx, time.Hour); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
 }

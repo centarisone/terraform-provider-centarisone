@@ -3,9 +3,9 @@ package client
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -22,6 +22,7 @@ type Client struct {
 	mu                             sync.Mutex
 	token                          string
 	expires                        time.Time
+	wait                           func(context.Context, time.Duration) error
 }
 
 func New(issuer, clientID, clientSecret string) (*Client, error) {
@@ -38,7 +39,7 @@ func New(issuer, clientID, clientSecret string) (*Client, error) {
 		return nil, errors.New("client ID and client secret are required")
 	}
 	return &Client{
-		issuer: strings.TrimRight(issuer, "/"), clientID: clientID, clientSecret: clientSecret,
+		issuer: strings.TrimRight(issuer, "/"), clientID: clientID, clientSecret: clientSecret, wait: sleep,
 		httpClient: &http.Client{
 			Timeout:       30 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -61,11 +62,11 @@ func (c *Client) accessToken(ctx context.Context) (string, error) {
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return "", errors.New("send CentarisOne token request")
+		return "", &lostError{action: "send CentarisOne token request"}
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("CentarisOne token request: HTTP %d", response.StatusCode)
+		return "", &tokenError{status: response.StatusCode, retryAfter: retryAfter(response.Header)}
 	}
 	var token struct {
 		AccessToken string `json:"access_token"`
@@ -89,43 +90,72 @@ func (c *Client) Do(ctx context.Context, method, path string, input, output any)
 			return errors.New("encode CentarisOne request")
 		}
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		token, err := c.accessToken(ctx)
-		if err != nil {
-			return err
-		}
-		err = c.send(ctx, method, path, payload, token, output)
-		var answer *Error
-		if attempt != 0 || !errors.As(err, &answer) || answer.Status != http.StatusUnauthorized {
-			return err
-		}
-		c.mu.Lock()
-		if c.token == token {
-			c.expires = time.Time{}
-		}
-		c.mu.Unlock()
+	key := ""
+	if method != http.MethodGet {
+		key = rand.Text()
 	}
-	return errors.New("CentarisOne authentication failed")
+	unconfirmed := false
+	for try := 1; ; try++ {
+		err := c.attempt(ctx, method, path, key, payload, output)
+		if err == nil {
+			return nil
+		}
+		unconfirmed = unconfirmed || (key != "" && mayHaveRun(err))
+		if try == maxTries || ctx.Err() != nil || !worthAnotherTry(err) || c.wait(ctx, delayBefore(try, err)) != nil {
+			if unconfirmed {
+				return &unconfirmedError{err}
+			}
+			return err
+		}
+	}
 }
 
-func (c *Client) send(ctx context.Context, method, path string, payload []byte, token string, output any) error {
+// attempt sends the request once, or twice when CentarisOne no longer accepts the token.
+func (c *Client) attempt(ctx context.Context, method, path, key string, payload []byte, output any) error {
+	token, err := c.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	err = c.send(ctx, method, path, key, payload, token, output)
+	var answer *Error
+	if !errors.As(err, &answer) || answer.Status != http.StatusUnauthorized {
+		return err
+	}
+	c.mu.Lock()
+	if c.token == token {
+		c.expires = time.Time{}
+	}
+	c.mu.Unlock()
+	if token, err = c.accessToken(ctx); err != nil {
+		return err
+	}
+	return c.send(ctx, method, path, key, payload, token, output)
+}
+
+func (c *Client) send(ctx context.Context, method, path, key string, payload []byte, token string, output any) error {
 	request, err := http.NewRequestWithContext(ctx, method, c.issuer+"/api/v1"+path, bytes.NewReader(payload))
 	if err != nil {
 		return errors.New("construct CentarisOne API request")
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Accept", "application/json")
+	if key != "" {
+		request.Header.Set("Idempotency-Key", key)
+	}
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return errors.New("send CentarisOne API request")
+		return lost("send CentarisOne API request", err)
 	}
 	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponse))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponse))
 		return parseError(response, body, append(secretsIn(payload), token, c.clientSecret))
+	}
+	if err != nil {
+		return lost("read CentarisOne API answer", err)
 	}
 	if output == nil {
 		return nil
@@ -133,11 +163,11 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 	var envelope struct {
 		Data json.RawMessage `json:"data"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, maxResponse)).Decode(&envelope); err != nil || len(envelope.Data) == 0 || bytes.Equal(envelope.Data, []byte("null")) {
-		return errors.New("invalid CentarisOne response envelope")
+	if err := json.Unmarshal(body, &envelope); err != nil || len(envelope.Data) == 0 || bytes.Equal(envelope.Data, []byte("null")) {
+		return &unconfirmedError{errors.New("invalid CentarisOne response envelope")}
 	}
 	if err := json.Unmarshal(envelope.Data, output); err != nil {
-		return errors.New("invalid CentarisOne response data")
+		return &unconfirmedError{errors.New("invalid CentarisOne response data")}
 	}
 	return nil
 }

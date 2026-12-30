@@ -60,7 +60,7 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	input := map[string]string{"slug": plan.Slug.ValueString(), "name": plan.Name.ValueString(), "status": plan.Status.ValueString()}
 	var record projectRecord
 	if err := r.api.Do(ctx, http.MethodPost, "/projects", input, &record); err != nil {
-		addAPIError(&resp.Diagnostics, "Create CentarisOne project", err)
+		addCreateError(&resp.Diagnostics, "Create CentarisOne project", "its project number", err)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, record.model())...)

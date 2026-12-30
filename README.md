@@ -66,7 +66,7 @@ Resources are known by the public identifiers of CentarisOne: a 16-digit number 
 
 ```hcl
 data "centarisone_organization" "operator" {
-  slug = "cns"
+  slug = "platform"
 }
 
 resource "centarisone_project" "shop" {
@@ -98,12 +98,24 @@ resource "centarisone_organization_subscription" "operator" {
 
 A slug is never free again, also after its project or application is deleted, so changing one in Terraform deletes the resource and makes another. Another `project_number` or `client_type` also needs a new application: change its `slug` in the same run, or the plan is refused. Do not use `-replace` or `taint` on a project or an application. Terraform would delete it and could not make it again. An organization slug is unique only within the project that the organization belongs to. When two projects use the same one, set `home_project_number` on the data source.
 
+`backchannel_logout_uri` is the address of an application that CentarisOne calls when a session ends. Leave it out to have none. A value that somebody set in Business and that is not in your configuration shows up as a change in the next plan, so add it before you apply.
+
 | Resource | Import ID |
 | --- | --- |
 | `centarisone_project`, `centarisone_project_domain` | `project_number` |
 | `centarisone_oidc_application` | `project_number:slug` |
 | `centarisone_application_service_account` | `project_number:application_slug` |
 | `centarisone_organization_subscription` | `organization_number:project_number` |
+
+## Errors and lost answers
+
+An error shows the code, the message, the fields and the request ID of CentarisOne. Secrets and tokens are cut out of it.
+
+The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so it runs once. When a create still has no answer, the error says how to import the resource if it exists.
+
+## Built-in resources
+
+CentarisOne makes the project and the organization Platform itself, with the applications in that project. Do not import that project or its applications: CentarisOne refuses changes to them. Read the organization through the data source, as above.
 
 ## Operator organization subscriptions
 

@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
@@ -96,16 +99,17 @@ func applicationPlan(name string, version int64) oidcApplicationModel {
 		Name: types.StringValue(name), ClientType: types.StringValue("confidential"), Status: types.StringValue("active"),
 		RedirectURIs: list("https://shop.test/callback"), PostLogoutRedirectURIs: list("https://shop.test/"),
 		IdentityProviders: types.SetValueMust(types.StringType, []attr.Value{types.StringValue("google")}),
-		ClientSecret:      types.StringValue("test-only"), ClientSecretVersion: types.Int64Value(version),
+		LogoutURI:         types.StringValue("https://shop.test/logout"), LogoutNeedsSession: types.BoolValue(true),
+		ClientSecret: types.StringValue("test-only"), ClientSecretVersion: types.Int64Value(version),
 	}
 }
 
 func TestOIDCApplicationIsKnownByProjectAndSlug(t *testing.T) {
 	application := `{"project_number":"` + shopNumber + `","slug":"shop-api","name":"Shop API","protocol":"oidc","client_id":"external",` +
-		`"client_type":"confidential","redirect_uris":["https://shop.test/callback"],"post_logout_redirect_uris":["https://shop.test/"],"identity_providers":["google"],"status":"inactive"}`
+		`"client_type":"confidential","redirect_uris":["https://shop.test/callback"],"post_logout_redirect_uris":["https://shop.test/"],"identity_providers":["google"],"status":"inactive","backchannel_logout_uri":"https://shop.test/logout","backchannel_logout_session_required":true}`
 	all := "/projects/" + shopNumber + "/applications"
 	one := all + "/shop-api"
-	settings := []string{"name", "status", "redirect_uris", "post_logout_redirect_uris", "identity_providers"}
+	settings := []string{"name", "status", "redirect_uris", "post_logout_redirect_uris", "identity_providers", "backchannel_logout_uri", "backchannel_logout_session_required"}
 	core := &adminCore{
 		fields: map[string][]string{
 			"POST " + all:                    append([]string{"slug", "protocol", "client_type", "client_secret"}, settings...),
@@ -133,6 +137,51 @@ func TestOIDCApplicationIsKnownByProjectAndSlug(t *testing.T) {
 		t.Fatalf("imported %v", model)
 	}
 	sameCalls(t, core.calls, "POST "+all, "GET "+one, "PATCH "+one, "POST "+one+"/rotate-secret", "DELETE "+one, "GET "+one)
+}
+
+func TestOIDCApplicationClearsItsLogoutAddress(t *testing.T) {
+	var sent map[string]any
+	run := newResourceRun(t, &oidcApplicationResource{resourceClient{api: adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/oauth/v2/token" {
+			fmt.Fprint(w, `{"access_token":"test-only","expires_in":3600}`)
+			return
+		}
+		_ = json.NewDecoder(req.Body).Decode(&sent)
+		fmt.Fprint(w, `{"data":{"protocol":"oidc","backchannel_logout_uri":null,"backchannel_logout_session_required":false}}`)
+	}))}})
+	run.ok(run.state.Set(t.Context(), applicationPlan("Shop API", 1)))
+	cleared := applicationPlan("Shop API", 1)
+	cleared.LogoutURI, cleared.LogoutNeedsSession = types.StringNull(), types.BoolValue(false)
+	run.ok(run.update(cleared))
+	if value, found := sent["backchannel_logout_uri"]; !found || value != nil || sent["backchannel_logout_session_required"] != false {
+		t.Fatalf("sent %v", sent)
+	}
+	var uri types.String
+	run.ok(run.state.GetAttribute(t.Context(), path.Root("backchannel_logout_uri"), &uri))
+	if !uri.IsNull() {
+		t.Fatalf("state keeps %v", uri)
+	}
+}
+
+type failing struct{ err error }
+
+func (f failing) Do(context.Context, string, string, any, any) error { return f.err }
+
+func TestCreateWithoutAnAnswerTellsHowToImport(t *testing.T) {
+	unconfirmed := adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/oauth/v2/token" {
+			fmt.Fprint(w, `{"access_token":"test-only","expires_in":3600}`)
+			return
+		}
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	for hint, api := range map[string]adminAPI{"import it with " + shopNumber + ":shop-api": unconfirmed, "": failing{errors.New("refused")}} {
+		run := newResourceRun(t, &oidcApplicationResource{resourceClient{api: api}})
+		diags := run.create(applicationPlan("Shop API", 1))
+		if !diags.HasError() || !strings.Contains(diags[0].Detail(), hint) || (hint == "" && strings.Contains(diags[0].Detail(), "import")) || !run.state.Raw.IsNull() {
+			t.Errorf("diagnostics: %v", diags)
+		}
+	}
 }
 
 func TestOIDCApplicationIsNotReplacedUnderItsOldSlug(t *testing.T) {

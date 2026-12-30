@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 const redacted = "[redacted]"
@@ -18,6 +19,8 @@ type Error struct {
 	Message   string
 	Fields    []FieldError
 	RequestID string
+
+	retryAfter time.Duration
 }
 
 type FieldError struct {
@@ -61,7 +64,7 @@ func parseError(response *http.Response, body []byte, secrets []string) *Error {
 		Message string       `json:"message"`
 		Errors  []FieldError `json:"errors"`
 	}
-	answer := &Error{Status: response.StatusCode, RequestID: hide(response.Header.Get("X-Request-Id"), secrets)}
+	answer := &Error{Status: response.StatusCode, RequestID: hide(response.Header.Get("X-Request-Id"), secrets), retryAfter: retryAfter(response.Header)}
 	if json.Unmarshal(body, &envelope) != nil {
 		return answer
 	}

@@ -51,6 +51,15 @@ func addAPIError(diagnostics *diag.Diagnostics, action string, err error) {
 	diagnostics.AddError(action, err.Error())
 }
 
+// addCreateError tells how to adopt a resource that CentarisOne may have made without an answer.
+func addCreateError(diagnostics *diag.Diagnostics, action, importID string, err error) {
+	detail := err.Error()
+	if client.IsUnconfirmed(err) {
+		detail += "\n\nCentarisOne may have created it. Look before you apply again: its slug is never free again. If it exists, import it with " + importID + "."
+	}
+	diagnostics.AddError(action, detail)
+}
+
 func clientReady(api adminAPI, diagnostics *diag.Diagnostics) bool {
 	if api != nil {
 		return true

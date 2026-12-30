@@ -9,6 +9,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
@@ -29,6 +30,8 @@ type oidcApplicationModel struct {
 	Status                 types.String `tfsdk:"status"`
 	RedirectURIs           types.List   `tfsdk:"redirect_uris"`
 	PostLogoutRedirectURIs types.List   `tfsdk:"post_logout_redirect_uris"`
+	LogoutURI              types.String `tfsdk:"backchannel_logout_uri"`
+	LogoutNeedsSession     types.Bool   `tfsdk:"backchannel_logout_session_required"`
 	IdentityProviders      types.Set    `tfsdk:"identity_providers"`
 	ClientSecret           types.String `tfsdk:"client_secret_wo"`
 	ClientSecretVersion    types.Int64  `tfsdk:"client_secret_version"`
@@ -44,6 +47,8 @@ type oidcApplicationRecord struct {
 	Status                 string   `json:"status"`
 	RedirectURIs           []string `json:"redirect_uris"`
 	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris"`
+	LogoutURI              *string  `json:"backchannel_logout_uri"`
+	LogoutNeedsSession     bool     `json:"backchannel_logout_session_required"`
 	IdentityProviders      []string `json:"identity_providers"`
 }
 
@@ -66,17 +71,19 @@ func (r *oidcApplicationResource) Schema(_ context.Context, _ resource.SchemaReq
 	resp.Schema = schema.Schema{
 		Description: "An OIDC application in a CentarisOne project.",
 		Attributes: map[string]schema.Attribute{
-			"client_id":                 schema.StringAttribute{Computed: true, PlanModifiers: useState},
-			"project_number":            schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange},
-			"slug":                      schema.StringAttribute{Validators: slugValidator, Description: "Unique across all projects and never reused, also after the application is deleted.", Required: true, PlanModifiers: replaceOnChange},
-			"name":                      schema.StringAttribute{Validators: nameValidator, Required: true},
-			"client_type":               schema.StringAttribute{Validators: oneOf("public", "confidential"), Required: true, PlanModifiers: replaceOnChange, Description: "public or confidential."},
-			"status":                    schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
-			"redirect_uris":             schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
-			"post_logout_redirect_uris": schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
-			"identity_providers":        schema.SetAttribute{Description: "Slugs of the sign-in providers the application offers.", Optional: true, Computed: true, ElementType: types.StringType, Default: emptySet},
-			"client_secret_wo":          schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Caller-supplied secret for confidential clients. Required on create or rotation."},
-			"client_secret_version":     schema.Int64Attribute{Optional: true, Description: "Positive revision of the write-only client secret. Increment to rotate its value."},
+			"client_id":                           schema.StringAttribute{Computed: true, PlanModifiers: useState},
+			"project_number":                      schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange},
+			"slug":                                schema.StringAttribute{Validators: slugValidator, Description: "Unique across all projects and never reused, also after the application is deleted.", Required: true, PlanModifiers: replaceOnChange},
+			"name":                                schema.StringAttribute{Validators: nameValidator, Required: true},
+			"client_type":                         schema.StringAttribute{Validators: oneOf("public", "confidential"), Required: true, PlanModifiers: replaceOnChange, Description: "public or confidential."},
+			"status":                              schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
+			"redirect_uris":                       schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
+			"post_logout_redirect_uris":           schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType, Default: emptyList},
+			"backchannel_logout_uri":              schema.StringAttribute{Optional: true, Description: "HTTPS address of the application's server that CentarisOne calls when a session ends. Leave it out for none."},
+			"backchannel_logout_session_required": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Whether the application needs the session ID in the logout token."},
+			"identity_providers":                  schema.SetAttribute{Description: "Slugs of the sign-in providers the application offers.", Optional: true, Computed: true, ElementType: types.StringType, Default: emptySet},
+			"client_secret_wo":                    schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Caller-supplied secret for confidential clients. Required on create or rotation."},
+			"client_secret_version":               schema.Int64Attribute{Optional: true, Description: "Positive revision of the write-only client secret. Increment to rotate its value."},
 		},
 	}
 }
@@ -110,6 +117,8 @@ func (record oidcApplicationRecord) populate(ctx context.Context, target *oidcAp
 	target.Name = types.StringValue(record.Name)
 	target.ClientType = types.StringValue(record.ClientType)
 	target.Status = types.StringValue(record.Status)
+	target.LogoutURI = types.StringPointerValue(record.LogoutURI)
+	target.LogoutNeedsSession = types.BoolValue(record.LogoutNeedsSession)
 	target.ClientSecret = types.StringNull()
 	var conversion diag.Diagnostics
 	target.RedirectURIs, conversion = types.ListValueFrom(ctx, types.StringType, nonNilStrings(record.RedirectURIs))
@@ -149,11 +158,13 @@ func applicationSettings(ctx context.Context, model oidcApplicationModel, diags 
 	diags.Append(model.PostLogoutRedirectURIs.ElementsAs(ctx, &logout, false)...)
 	diags.Append(model.IdentityProviders.ElementsAs(ctx, &providers, false)...)
 	return map[string]any{
-		"name":                      model.Name.ValueString(),
-		"status":                    model.Status.ValueString(),
-		"redirect_uris":             nonNilStrings(redirects),
-		"post_logout_redirect_uris": nonNilStrings(logout),
-		"identity_providers":        nonNilStrings(providers),
+		"name":                                model.Name.ValueString(),
+		"status":                              model.Status.ValueString(),
+		"redirect_uris":                       nonNilStrings(redirects),
+		"post_logout_redirect_uris":           nonNilStrings(logout),
+		"backchannel_logout_uri":              model.LogoutURI.ValueStringPointer(),
+		"backchannel_logout_session_required": model.LogoutNeedsSession.ValueBool(),
+		"identity_providers":                  nonNilStrings(providers),
 	}
 }
 
@@ -177,7 +188,7 @@ func (r *oidcApplicationResource) Create(ctx context.Context, req resource.Creat
 
 	var record oidcApplicationRecord
 	if err := r.api.Do(ctx, http.MethodPost, plan.collection(), input, &record); err != nil {
-		addAPIError(&resp.Diagnostics, "Create CentarisOne OIDC application", err)
+		addCreateError(&resp.Diagnostics, "Create CentarisOne OIDC application", plan.ProjectNumber.ValueString()+":"+plan.Slug.ValueString(), err)
 		return
 	}
 	record.populate(ctx, &plan, &resp.Diagnostics)
@@ -227,6 +238,7 @@ func (r *oidcApplicationResource) Update(ctx context.Context, req resource.Updat
 	endpoint := plan.endpoint()
 	changed := !plan.Name.Equal(prior.Name) || !plan.Status.Equal(prior.Status) ||
 		!plan.RedirectURIs.Equal(prior.RedirectURIs) || !plan.PostLogoutRedirectURIs.Equal(prior.PostLogoutRedirectURIs) ||
+		!plan.LogoutURI.Equal(prior.LogoutURI) || !plan.LogoutNeedsSession.Equal(prior.LogoutNeedsSession) ||
 		!plan.IdentityProviders.Equal(prior.IdentityProviders)
 	if changed {
 		input := applicationSettings(ctx, plan, &resp.Diagnostics)

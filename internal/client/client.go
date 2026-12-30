@@ -46,19 +46,6 @@ func New(issuer, clientID, clientSecret string) (*Client, error) {
 	}, nil
 }
 
-type statusError struct{ status int }
-
-func (e statusError) Error() string { return fmt.Sprintf("HTTP %d", e.status) }
-
-func IsNotFound(err error) bool { return hasStatus(err, http.StatusNotFound) }
-
-func IsConflict(err error) bool { return hasStatus(err, http.StatusConflict) }
-
-func hasStatus(err error, want int) bool {
-	var status statusError
-	return errors.As(err, &status) && status.status == want
-}
-
 func (c *Client) accessToken(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -108,8 +95,8 @@ func (c *Client) Do(ctx context.Context, method, path string, input, output any)
 			return err
 		}
 		err = c.send(ctx, method, path, payload, token, output)
-		var status statusError
-		if attempt != 0 || !errors.As(err, &status) || status.status != http.StatusUnauthorized {
+		var answer *Error
+		if attempt != 0 || !errors.As(err, &answer) || answer.Status != http.StatusUnauthorized {
 			return err
 		}
 		c.mu.Lock()
@@ -137,7 +124,8 @@ func (c *Client) send(ctx context.Context, method, path string, payload []byte, 
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return statusError{status: response.StatusCode}
+		body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponse))
+		return parseError(response, body, append(secretsIn(payload), token, c.clientSecret))
 	}
 	if output == nil {
 		return nil

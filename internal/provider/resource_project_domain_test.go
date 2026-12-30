@@ -22,6 +22,7 @@ const domainPath = "/api/v1/projects/1000000000000001/domain"
 type domainCore struct {
 	host, status string
 	refuseStatus bool
+	taken        bool
 	writes       []string
 }
 
@@ -44,10 +45,17 @@ func (core *domainCore) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case req.URL.Path != domainPath, core.host == "" && req.Method != http.MethodPut:
 		w.WriteHeader(http.StatusNotFound)
 		return
+	case req.Method == http.MethodPut && core.taken:
+		w.WriteHeader(http.StatusConflict)
+		fmt.Fprint(w, `{"code":"conflict","message":"CentarisOne itself uses this host.","errors":[{"field":"host","message":"used by CentarisOne"}]}`)
+		return
+	case req.Method == http.MethodPatch && core.refuseStatus:
+		w.WriteHeader(http.StatusConflict)
+		return
 	case req.Method == http.MethodPut && !input.Confirm,
-		req.Method == http.MethodPatch && core.refuseStatus,
 		req.Method == http.MethodDelete && req.URL.Query().Get("confirm_issuer_change") != "true":
 		w.WriteHeader(http.StatusConflict)
+		fmt.Fprint(w, `{"code":"conflict","message":"This changes the issuer.","errors":[{"field":"confirm_issuer_change","message":"must be true"}]}`)
 		return
 	case req.Method == http.MethodPut:
 		core.host, core.status = input.Host, "active"
@@ -129,6 +137,14 @@ func TestProjectDomainLifecycle(t *testing.T) {
 	}
 	if !slices.Equal(core.writes, want) {
 		t.Fatalf("writes = %q", core.writes)
+	}
+}
+
+func TestProjectDomainAsksForNoConfirmationWhenTheHostIsRefused(t *testing.T) {
+	run := newDomainRun(t, &domainCore{taken: true})
+	diags := run.create(domainModel("active", false))
+	if !diags.HasError() || !strings.Contains(diags[0].Detail(), "CentarisOne itself uses this host.") || strings.Contains(diags[0].Detail(), confirmHint) {
+		t.Fatalf("diagnostics: %v", diags)
 	}
 }
 

@@ -131,7 +131,7 @@ func (r *projectDomainResource) Create(ctx context.Context, req resource.CreateR
 	var record projectDomainRecord
 	input := projectDomainInput{plan.Host.ValueString(), plan.Confirm.ValueBool()}
 	if err := r.api.Do(ctx, http.MethodPut, plan.endpoint(), input, &record); err != nil {
-		addDomainError(&resp.Diagnostics, "Set CentarisOne sign-in domain", plan, err)
+		addDomainError(&resp.Diagnostics, "Set CentarisOne sign-in domain", err)
 		return
 	}
 	made := plan
@@ -200,7 +200,7 @@ func (r *projectDomainResource) Delete(ctx context.Context, req resource.DeleteR
 		endpoint += "?confirm_issuer_change=true"
 	}
 	if err := r.api.Do(ctx, http.MethodDelete, endpoint, nil, nil); err != nil && !client.IsNotFound(err) {
-		addDomainError(&resp.Diagnostics, "Remove CentarisOne sign-in domain", state, err)
+		addDomainError(&resp.Diagnostics, "Remove CentarisOne sign-in domain", err)
 	}
 }
 
@@ -208,8 +208,8 @@ func (r *projectDomainResource) ImportState(ctx context.Context, req resource.Im
 	importProjectNumber(ctx, req, resp)
 }
 
-func addDomainError(diagnostics *diag.Diagnostics, action string, model projectDomainModel, err error) {
-	if client.IsConflict(err) && !model.Confirm.ValueBool() {
+func addDomainError(diagnostics *diag.Diagnostics, action string, err error) {
+	if client.NamesField(err, "confirm_issuer_change") {
 		diagnostics.AddAttributeError(path.Root("confirm_issuer_change"), action, err.Error()+". "+confirmHint)
 		return
 	}

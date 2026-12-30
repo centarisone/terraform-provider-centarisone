@@ -210,7 +210,7 @@ func (r *projectDomainResource) ImportState(ctx context.Context, req resource.Im
 
 func addDomainError(diagnostics *diag.Diagnostics, action string, err error) {
 	if client.NamesField(err, "confirm_issuer_change") {
-		diagnostics.AddAttributeError(path.Root("confirm_issuer_change"), action, err.Error()+". "+confirmHint)
+		diagnostics.AddAttributeError(path.Root("confirm_issuer_change"), action, err.Error()+"\n\n"+confirmHint)
 		return
 	}
 	addAPIError(diagnostics, action, err)

@@ -111,7 +111,9 @@ A slug is never free again, also after its project or application is deleted, so
 
 An error shows the code, the message, the fields and the request ID of CentarisOne. Secrets and tokens are cut out of it.
 
-The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so it runs once. When a create still has no answer, the error says how to import the resource if it exists.
+The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so CentarisOne answers a repeated one with the first result. After an error of its own CentarisOne can run the write again, with the same values.
+
+When the create of a project or an application still has no answer, the error says how to import it if it exists. Apply the other resources again.
 
 ## Built-in resources
 

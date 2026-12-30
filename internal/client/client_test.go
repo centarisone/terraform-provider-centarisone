@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 )
 
@@ -124,11 +125,16 @@ func respond(status int, body string, header http.Header) func() (*http.Response
 
 func TestWritesAreTriedAgainWithTheSameKey(t *testing.T) {
 	const made = `{"data":{"id":"1"}}`
-	limited := respond(429, `{"code":"rate_limited"}`, http.Header{"Retry-After": {"7"}})
+	limited := respond(429, `{"code":"too_many_requests"}`, http.Header{"Retry-After": {"7"}})
 	busy := respond(409, `{"code":"key_in_progress"}`, nil)
 	down := respond(503, "", http.Header{"Retry-After": {"3600"}})
 	good := respond(201, made, nil)
 	gone := func() (*http.Response, error) { return nil, io.ErrUnexpectedEOF }
+	cut := func() (*http.Response, error) {
+		answer := response(201, "")
+		answer.Body = io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF))
+		return answer, nil
+	}
 	unreachable := func() (*http.Response, error) {
 		return nil, &net.OpError{Op: "dial", Err: errors.New("refused")}
 	}
@@ -144,6 +150,8 @@ func TestWritesAreTriedAgainWithTheSameKey(t *testing.T) {
 		{name: "a long wait is cut", answers: []func() (*http.Response, error){down, good}, waits: []time.Duration{time.Minute}},
 		{name: "never an answer", answers: []func() (*http.Response, error){gone, gone, gone}, waits: []time.Duration{time.Second, 2 * time.Second}, wantErr: true, wantUnconfirmed: true},
 		{name: "refused after a lost answer", answers: []func() (*http.Response, error){gone, respond(409, `{"code":"conflict"}`, nil)}, waits: []time.Duration{time.Second}, wantErr: true, wantUnconfirmed: true},
+		{name: "answer cut off", answers: []func() (*http.Response, error){cut, good}, waits: []time.Duration{time.Second}},
+		{name: "never finished", answers: []func() (*http.Response, error){busy, busy, busy}, waits: []time.Duration{time.Second, 2 * time.Second}, wantErr: true, wantUnconfirmed: true},
 		{name: "never reached", answers: []func() (*http.Response, error){unreachable, unreachable, unreachable}, waits: []time.Duration{time.Second, 2 * time.Second}, wantErr: true},
 		{name: "refused", answers: []func() (*http.Response, error){respond(422, "{}", nil)}, wantErr: true},
 		{name: "server error", answers: []func() (*http.Response, error){respond(500, "{}", nil)}, wantErr: true, wantUnconfirmed: true},
@@ -210,9 +218,16 @@ func TestTokenRequestIsTriedAgainOnlyWhenThatCanHelp(t *testing.T) {
 		tries := 0
 		api.httpClient.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
 			tries++
-			return response(status, `{"error_description":"test-secret"}`), nil
+			answer := response(status, `{"error_description":"test-secret"}`)
+			answer.Header = http.Header{"Retry-After": {"7"}}
+			return answer, nil
 		})
-		api.wait = func(context.Context, time.Duration) error { return nil }
+		api.wait = func(_ context.Context, delay time.Duration) error {
+			if delay != 7*time.Second {
+				t.Errorf("HTTP %d: waits %v", status, delay)
+			}
+			return nil
+		}
 		err := api.Do(t.Context(), http.MethodPost, "/projects", nil, nil)
 		if tries != want || err == nil || IsUnconfirmed(err) || err.Error() != fmt.Sprintf("CentarisOne token request: HTTP %d", status) {
 			t.Errorf("HTTP %d: %d tries, err = %v", status, tries, err)

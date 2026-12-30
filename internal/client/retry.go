@@ -17,7 +17,7 @@ const (
 	keyInProgress = "key_in_progress"
 )
 
-// lostError is a request without an answer. sent is false when it cannot have reached the server.
+// sent is false when the request cannot have reached CentarisOne.
 type lostError struct {
 	action string
 	sent   bool
@@ -25,7 +25,6 @@ type lostError struct {
 
 func (e *lostError) Error() string { return e.action + ": no answer" }
 
-// tokenError is a refusal of the token endpoint. The request itself was not sent.
 type tokenError struct {
 	status     int
 	retryAfter time.Duration
@@ -40,14 +39,12 @@ func lost(action string, err error) error {
 	return &lostError{action: action, sent: !errors.As(err, &dial) || dial.Op != "dial"}
 }
 
-// unconfirmedError is a write that failed, although CentarisOne may have done it.
 type unconfirmedError struct{ cause error }
 
 func (e *unconfirmedError) Error() string { return e.cause.Error() }
 
 func (e *unconfirmedError) Unwrap() error { return e.cause }
 
-// IsUnconfirmed reports whether CentarisOne may have done the write that returned err.
 func IsUnconfirmed(err error) bool {
 	var unconfirmed *unconfirmedError
 	return errors.As(err, &unconfirmed)

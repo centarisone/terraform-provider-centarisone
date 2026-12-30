@@ -12,7 +12,6 @@ import (
 
 const redacted = "[redacted]"
 
-// Error is an answer of the admin API other than success.
 type Error struct {
 	Status    int
 	Code      string
@@ -51,7 +50,6 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
-// NamesField reports whether CentarisOne refused the request because of field.
 func NamesField(err error, field string) bool {
 	var answer *Error
 	return errors.As(err, &answer) &&
@@ -84,7 +82,6 @@ func hide(text string, secrets []string) string {
 	return text
 }
 
-// secretsIn returns the client secret that a request carries, if any.
 func secretsIn(payload []byte) []string {
 	var sent struct {
 		ClientSecret string `json:"client_secret"`

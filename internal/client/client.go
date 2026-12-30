@@ -101,7 +101,7 @@ func (c *Client) Do(ctx context.Context, method, path string, input, output any)
 			return nil
 		}
 		unconfirmed = unconfirmed || (key != "" && mayHaveRun(err))
-		if try == maxTries || ctx.Err() != nil || !worthAnotherTry(err) || c.wait(ctx, delayBefore(try, err)) != nil {
+		if try == maxTries || !worthAnotherTry(err) || c.wait(ctx, delayBefore(try, err)) != nil {
 			if unconfirmed {
 				return &unconfirmedError{err}
 			}
@@ -110,7 +110,6 @@ func (c *Client) Do(ctx context.Context, method, path string, input, output any)
 	}
 }
 
-// attempt sends the request once, or twice when CentarisOne no longer accepts the token.
 func (c *Client) attempt(ctx context.Context, method, path, key string, payload []byte, output any) error {
 	token, err := c.accessToken(ctx)
 	if err != nil {

@@ -51,7 +51,6 @@ func addAPIError(diagnostics *diag.Diagnostics, action string, err error) {
 	diagnostics.AddError(action, err.Error())
 }
 
-// addCreateError tells how to adopt a resource that CentarisOne may have made without an answer.
 func addCreateError(diagnostics *diag.Diagnostics, action, importID string, err error) {
 	detail := err.Error()
 	if client.IsUnconfirmed(err) {

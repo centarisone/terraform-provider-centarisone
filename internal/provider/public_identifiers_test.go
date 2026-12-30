@@ -163,6 +163,30 @@ func TestOIDCApplicationClearsItsLogoutAddress(t *testing.T) {
 	}
 }
 
+func TestOIDCApplicationSendsAChangeOfOneLogoutSetting(t *testing.T) {
+	for name, change := range map[string]func(*oidcApplicationModel){
+		"address": func(m *oidcApplicationModel) { m.LogoutURI = types.StringValue("https://shop.test/other") },
+		"session": func(m *oidcApplicationModel) { m.LogoutNeedsSession = types.BoolValue(false) },
+	} {
+		patches := 0
+		run := newResourceRun(t, &oidcApplicationResource{resourceClient{api: adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/oauth/v2/token" {
+				fmt.Fprint(w, `{"access_token":"test-only","expires_in":3600}`)
+				return
+			}
+			patches++
+			fmt.Fprint(w, `{"data":{"protocol":"oidc"}}`)
+		}))}})
+		run.ok(run.state.Set(t.Context(), applicationPlan("Shop API", 1)))
+		plan := applicationPlan("Shop API", 1)
+		change(&plan)
+		run.ok(run.update(plan))
+		if patches != 1 {
+			t.Errorf("%s: %d writes", name, patches)
+		}
+	}
+}
+
 type failing struct{ err error }
 
 func (f failing) Do(context.Context, string, string, any, any) error { return f.err }
@@ -181,6 +205,11 @@ func TestCreateWithoutAnAnswerTellsHowToImport(t *testing.T) {
 		if !diags.HasError() || !strings.Contains(diags[0].Detail(), hint) || (hint == "" && strings.Contains(diags[0].Detail(), "import")) || !run.state.Raw.IsNull() {
 			t.Errorf("diagnostics: %v", diags)
 		}
+	}
+	project := newResourceRun(t, &projectResource{resourceClient{api: unconfirmed}})
+	diags := project.create(projectModel{types.StringUnknown(), types.StringValue("shop"), types.StringValue("Shop"), types.StringValue("active")})
+	if !diags.HasError() || !strings.Contains(diags[0].Detail(), "import it with its project number") {
+		t.Errorf("project: %v", diags)
 	}
 }
 

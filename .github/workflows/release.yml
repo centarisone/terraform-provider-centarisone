@@ -12,16 +12,18 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
-      # The app token lets release-please open its PR and tag, without the
-      # default GITHUB_TOKEN and without a personal token.
+      # A pull request opened with GITHUB_TOKEN would not start CI.
       - name: Mint an app token
         id: app-token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.CENTARISONE_CLIENT_ID }}
           private-key: ${{ secrets.CENTARISONE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
 
-      - uses: googleapis/release-please-action@v5
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json

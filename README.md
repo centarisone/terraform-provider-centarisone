@@ -96,7 +96,7 @@ resource "centarisone_organization_subscription" "operator" {
 }
 ```
 
-A slug is never free again, also after its project or application is deleted, so changing one in Terraform deletes the resource and makes another. Another `project_number` or `client_type` also needs a new application: change its `slug` in the same run, or the plan is refused. Do not use `-replace` or `taint` on a project or an application. Terraform would delete it and could not make it again. An organization slug is unique only within the project that the organization belongs to. When two projects use the same one, set `home_project_number` on the data source.
+A slug is never free again, also after its project or application is deleted, so changing one in Terraform deletes the resource and makes another. Another `project_number` or `client_type` also needs a new application: change its `slug` in the same run, or the plan is refused. Do not use `-replace` or `taint` on a project or an application. Terraform would delete it and could not make it again. An organization slug is unique on the whole server.
 
 `backchannel_logout_uri` is the address of an application that CentarisOne calls when a session ends. Leave it out to have none. A value that somebody set in Business and that is not in your configuration shows up as a change in the next plan, so add it before you apply.
 

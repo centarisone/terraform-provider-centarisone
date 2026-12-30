@@ -325,39 +325,32 @@ func TestImportRefusesOtherIdentifiers(t *testing.T) {
 	}
 }
 
-func TestOrganizationIsFoundBySlugInItsHomeProject(t *testing.T) {
-	organization := func(number, home, slug string) string {
-		return fmt.Sprintf(`{"organization_number":%q,"home_project_number":%q,"slug":%q,"project_numbers":[]}`, number, home, slug)
+func TestOrganizationIsFoundByItsSlug(t *testing.T) {
+	organization := func(number, slug string) string {
+		return fmt.Sprintf(`{"organization_number":%q,"slug":%q,"project_numbers":[]}`, number, slug)
 	}
-	const other = "1000000000000002"
 	search := "GET /organizations?page_size=100&"
 	core := &adminCore{bodies: map[string]string{
-		search + "q=brand": `{"items":[` + organization(brandShop, shopNumber, "brand") + `],"next_page_token":"p2"}`,
-		"GET /organizations?page_size=100&page_token=p2&q=brand": `{"items":[` + organization(brandOther, other, "brand") + `],"next_page_token":""}`,
-		search + "q=single":  `{"items":[` + organization(brandOther, other, "single-2") + "," + organization(brandShop, shopNumber, "single") + `],"next_page_token":""}`,
+		search + "q=brand": `{"items":[` + organization(brandShop, "brand-2") + `],"next_page_token":"p2"}`,
+		"GET /organizations?page_size=100&page_token=p2&q=brand": `{"items":[` + organization(brandOther, "brand") + `],"next_page_token":""}`,
+		search + "q=single":  `{"items":[` + organization(brandOther, "single-2") + "," + organization(brandShop, "single") + `],"next_page_token":""}`,
 		search + "q=missing": `{"items":[],"next_page_token":""}`,
 		search + "q=loop":    `{"items":[],"next_page_token":"again"}`,
 		"GET /organizations?page_size=100&page_token=again&q=loop": `{"items":[],"next_page_token":"again"}`,
-		"GET /organizations?page_size=100":                         `{"items":[` + organization(brandShop, shopNumber, "a") + `],"next_page_token":""}`,
+		"GET /organizations?page_size=100":                         `{"items":[` + organization(brandShop, "a") + `],"next_page_token":""}`,
 	}}
 	source := &organizationDataSource{api: adminClient(t, core)}
 	var described datasource.SchemaResponse
 	source.Schema(t.Context(), datasource.SchemaRequest{}, &described)
-	for name, test := range map[string]struct{ slug, home, number, problem string }{
-		"one match":            {"single", "", brandShop, ""},
-		"two projects":         {"brand", "", "", "Set home_project_number"},
-		"two projects, chosen": {"brand", other, brandOther, ""},
-		"one character":        {"a", "", brandShop, ""},
-		"other home":           {"single", other, "", "No visible organization"},
-		"no match":             {"missing", "", "", "No visible organization"},
-		"repeated page":        {"loop", "", "", "repeated a page token"},
+	for name, test := range map[string]struct{ slug, number, problem string }{
+		"longer slug beside it": {"single", brandShop, ""},
+		"on the second page":    {"brand", brandOther, ""},
+		"one character":         {"a", brandShop, ""},
+		"no match":              {"missing", "", "No visible organization"},
+		"repeated page":         {"loop", "", "repeated a page token"},
 	} {
 		config := tfsdk.State{Schema: described.Schema}
-		home := types.StringNull()
-		if test.home != "" {
-			home = types.StringValue(test.home)
-		}
-		if diags := config.Set(t.Context(), organizationDataModel{types.StringNull(), home, types.StringValue(test.slug)}); diags.HasError() {
+		if diags := config.Set(t.Context(), organizationDataModel{types.StringNull(), types.StringValue(test.slug)}); diags.HasError() {
 			t.Fatal(diags)
 		}
 		resp := datasource.ReadResponse{State: tfsdk.State{Schema: described.Schema}}
@@ -370,7 +363,7 @@ func TestOrganizationIsFoundBySlugInItsHomeProject(t *testing.T) {
 		}
 		var found organizationDataModel
 		resp.Diagnostics.Append(resp.State.Get(t.Context(), &found)...)
-		if resp.Diagnostics.HasError() || found.OrganizationNumber.ValueString() != test.number || found.HomeProjectNumber.IsNull() {
+		if resp.Diagnostics.HasError() || found.OrganizationNumber.ValueString() != test.number {
 			t.Errorf("%s: %v, %v", name, found, resp.Diagnostics)
 		}
 	}

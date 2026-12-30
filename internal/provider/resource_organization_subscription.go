@@ -16,7 +16,6 @@ import (
 
 type organizationRecord struct {
 	OrganizationNumber string   `json:"organization_number"`
-	HomeProjectNumber  string   `json:"home_project_number"`
 	Slug               string   `json:"slug"`
 	ProjectNumbers     []string `json:"project_numbers"`
 }

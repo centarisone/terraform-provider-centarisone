@@ -8,7 +8,6 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/datasource/schema"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -16,7 +15,6 @@ type organizationDataSource struct{ api adminAPI }
 
 type organizationDataModel struct {
 	OrganizationNumber types.String `tfsdk:"organization_number"`
-	HomeProjectNumber  types.String `tfsdk:"home_project_number"`
 	Slug               types.String `tfsdk:"slug"`
 }
 
@@ -31,11 +29,7 @@ func (d *organizationDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 		Description: "Finds an existing CentarisOne organization by exact slug.",
 		Attributes: map[string]schema.Attribute{
 			"organization_number": schema.StringAttribute{Computed: true},
-			"home_project_number": schema.StringAttribute{
-				Validators: numberValidator, Optional: true, Computed: true,
-				Description: "The project that the organization belongs to. A slug is unique only within it, so set this when two projects use the same slug.",
-			},
-			"slug": schema.StringAttribute{Validators: slugValidator, Required: true},
+			"slug":                schema.StringAttribute{Validators: slugValidator, Required: true},
 		},
 	}
 }
@@ -52,29 +46,24 @@ func (d *organizationDataSource) Read(ctx context.Context, req datasource.ReadRe
 	if resp.Diagnostics.HasError() || !clientReady(d.api, &resp.Diagnostics) {
 		return
 	}
-	slug, home := config.Slug.ValueString(), config.HomeProjectNumber.ValueString()
-	found, err := d.find(ctx, slug, home)
+	slug := config.Slug.ValueString()
+	found, err := d.find(ctx, slug)
 	switch {
 	case err != nil:
 		addAPIError(&resp.Diagnostics, "Find CentarisOne organization", err)
-	case len(found) == 0:
+	case found == nil:
 		resp.Diagnostics.AddError("CentarisOne organization not found", "No visible organization has slug "+slug+".")
-	case len(found) > 1:
-		resp.Diagnostics.AddAttributeError(path.Root("home_project_number"), "More than one CentarisOne organization found",
-			"Organizations of several projects have slug "+slug+". Set home_project_number.")
 	default:
-		config.OrganizationNumber = types.StringValue(found[0].OrganizationNumber)
-		config.HomeProjectNumber = types.StringValue(found[0].HomeProjectNumber)
+		config.OrganizationNumber = types.StringValue(found.OrganizationNumber)
 		resp.Diagnostics.Append(resp.State.Set(ctx, config)...)
 	}
 }
 
-func (d *organizationDataSource) find(ctx context.Context, slug, home string) ([]organizationRecord, error) {
+func (d *organizationDataSource) find(ctx context.Context, slug string) (*organizationRecord, error) {
 	query := url.Values{"page_size": {"100"}}
 	if len(slug) > 1 { // CentarisOne refuses a shorter search.
 		query.Set("q", slug)
 	}
-	var found []organizationRecord
 	seen := map[string]bool{"": true}
 	for {
 		var page struct {
@@ -85,12 +74,12 @@ func (d *organizationDataSource) find(ctx context.Context, slug, home string) ([
 			return nil, err
 		}
 		for _, item := range page.Items {
-			if item.Slug == slug && (home == "" || item.HomeProjectNumber == home) {
-				found = append(found, item)
+			if item.Slug == slug {
+				return &item, nil
 			}
 		}
 		if page.NextPageToken == "" {
-			return found, nil
+			return nil, nil
 		}
 		if seen[page.NextPageToken] {
 			return nil, errors.New("the server repeated a page token")

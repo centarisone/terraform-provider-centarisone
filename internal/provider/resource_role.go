@@ -45,7 +45,7 @@ func (r *roleResource) Schema(_ context.Context, _ resource.SchemaRequest, resp 
 			"key":            schema.StringAttribute{Validators: roleKeyValidator, Required: true, PlanModifiers: replaceOnChange, Description: "Names the role in its project and in tokens. Never reused, also after the role is deleted."},
 			"name":           schema.StringAttribute{Validators: nameValidator, Required: true},
 			"description":    schema.StringAttribute{Validators: descriptionValidator, Optional: true, Computed: true, Default: stringdefault.StaticString("")},
-			"permissions":    schema.SetAttribute{Validators: []validator.Set{eachString{grantValidator}}, Optional: true, Computed: true, ElementType: types.StringType, Default: noPermissions, Description: "Keys of permissions of the same project, or * for all of them."},
+			"permissions":    schema.SetAttribute{Validators: []validator.Set{eachString{stringCheck: grantValidator}}, Optional: true, Computed: true, ElementType: types.StringType, Default: noPermissions, Description: "Keys of permissions of the same project, or * for all of them."},
 		},
 	}
 }

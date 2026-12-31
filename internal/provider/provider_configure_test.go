@@ -180,6 +180,7 @@ func TestProviderOffersEveryResource(t *testing.T) {
 		"centarisone_project_identity_provider",
 		"centarisone_permission",
 		"centarisone_role",
+		"centarisone_policy",
 		"centarisone_group",
 		"centarisone_organization_subscription",
 		"centarisone_oidc_application",

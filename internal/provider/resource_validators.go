@@ -91,9 +91,25 @@ var descriptionValidator = []validator.String{stringCheck{
 	},
 }}
 
-type eachString struct{ stringCheck }
+var conditionValidator = []validator.String{stringCheck{
+	description: "Use a CEL expression of at most 2000 characters.",
+	valid: func(value string) bool {
+		return strings.TrimSpace(value) != "" && utf8.RuneCountInString(value) <= 2000
+	},
+}}
+
+type eachString struct {
+	stringCheck
+	required bool
+}
 
 func (v eachString) ValidateSet(ctx context.Context, req validator.SetRequest, resp *validator.SetResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if v.required && len(req.ConfigValue.Elements()) == 0 {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid CentarisOne attribute", "Use at least one value.")
+	}
 	for _, element := range req.ConfigValue.Elements() {
 		value, ok := element.(types.String)
 		if !ok {

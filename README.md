@@ -120,6 +120,34 @@ The key of a role is never free again, also after a delete. Another `key` theref
 - Groups lose it. A `centarisone_group` that refers to the role gets the new one in the same run.
 - An application that adds people with this role at their first sign-in adds nobody until its setting names another role.
 
+## Policies of a project
+
+```hcl
+resource "centarisone_policy" "own_outlet" {
+  project_number = centarisone_project.shop.project_number
+  key            = "own-outlet"
+  name           = "Only the own outlet"
+  effect         = "deny"
+  permissions    = [centarisone_permission.shop["product.write"].key]
+  condition      = "!(resource.attributes.outlet_id in subject.attributes.outlet_ids)"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+```
+
+**A policy is never in the access token.** Only the check API of CentarisOne uses it. A product that reads `permissions` from the token does not see a policy: it still finds a permission that a `deny` takes away. Use a policy only when the product asks the check API.
+
+This needs a CentarisOne release after 0.2.0. The same service accounts as for a role can manage it.
+
+- **Effect.** A `deny` wins over every role and every `allow`.
+- **Condition.** It is a CEL expression over `subject`, `organization`, `resource`, `context` and `now`. CentarisOne checks it when it saves the policy, so a wrong expression fails in the apply and not in the plan. Nothing changes then. When an expression fails during a check, an `allow` does not count and a `deny` does.
+- **Permissions.** At least one, or `["*"]` for every permission of the project.
+- **Key.** It is never free again, also after a delete, so do not use `-replace` or `taint` on a policy. Keep `create_before_destroy = true`: with another `key`, a `deny` then works without a gap.
+
+A policy of one organization is not managed here, and only such a policy can read groups.
+
 ## Groups of an organization
 
 ```hcl
@@ -149,7 +177,7 @@ The key of a group is never free again, also after a delete. Another `key` or `o
 
 ## Resources
 
-Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, a slug for applications and identity providers, and a key for permissions, roles and groups. The provider doesn't take UUIDs.
+Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, a slug for applications and identity providers, and a key for permissions, roles, policies and groups. The provider doesn't take UUIDs.
 
 ```hcl
 data "centarisone_organization" "operator" {
@@ -193,7 +221,7 @@ A slug is never free again, also after its project or application is deleted, so
 | `centarisone_oidc_application` | `project_number:slug` |
 | `centarisone_application_service_account` | `project_number:application_slug` |
 | `centarisone_project_identity_provider` | `project_number:identity_provider` |
-| `centarisone_permission`, `centarisone_role` | `project_number:key` |
+| `centarisone_permission`, `centarisone_role`, `centarisone_policy` | `project_number:key` |
 | `centarisone_group` | `organization_number:key` |
 | `centarisone_organization_subscription` | `organization_number:project_number` |
 
@@ -203,7 +231,7 @@ An error shows the code, the message, the fields and the request ID of CentarisO
 
 The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so CentarisOne answers a repeated one with the first result. After an error of its own CentarisOne can run the write again, with the same values.
 
-When the create of a project, an application, a role, a permission, a group or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
+When the create of a project, an application, a role, a permission, a policy, a group or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
 
 ## Built-in resources
 

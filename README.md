@@ -102,7 +102,7 @@ Another `project_number` or `identity_provider` removes the old client before it
 
 ## Mail of a project
 
-A project sends its sign-in mail through a server of its own, or through the one of Platform.
+A project can have a mail server of its own, and it can be allowed to send through the server of Platform. **A project with its own server needs `platform_mail` too:** mail to set a password, add an address, connect an account or change the second factor goes only through Platform or the environment. Without `platform_mail`, people cannot do these things by mail.
 
 ```hcl
 resource "centarisone_project_mail_server" "shop" {
@@ -126,15 +126,15 @@ resource "centarisone_project_platform_mail" "blog" {
 
 Both need a CentarisOne release after 0.2.0. Only an `operator` service account that may manage projects can manage them, and not for the built-in project.
 
-**An apply does not put a mail server to use.** It saves the server, and `status` is then `pending`. An operator opens the project in Business, sends a test mail and types its code. Only then `status` becomes `current`. Until then the project sends as before, so a new project without `platform_mail` sends no mail.
+**An apply does not put a mail server to use.** It saves the server, and `status` is then `pending`. An operator opens the project in Business, sends a test mail and types its code. Only then `status` becomes `current`. Until then the project sends as before, so a new project without `platform_mail` sends no sign-in mail, except through the server of the organization of a person.
 
 - **Every change waits again.** After a change of any field or of the password, the new values are pending and the server in use stays the old one. The state shows the pending values.
 - **Port and tls.** Port 465 needs `implicit`. Ports 587 and 2525 need `starttls`. The host must lead to a public address.
-- **Password.** Terraform does not keep it in the plan or the state, so it cannot see that somebody changed it. To send it again, increment `password_version`. Another `host`, `port` or `tls` always needs the password, so the plan is refused when the version stays the same.
+- **Password.** Terraform does not keep it in the plan or the state, so it cannot see that somebody changed it. To send it again, increment `password_version`. Another `host`, `port`, `tls` or `username` always needs the password, so the plan is refused when the version stays the same.
 - **A server that exists.** The create is refused. Import that server; the first apply then sends your configuration and its password.
-- **Removing the resource** removes the server in use and the pending one. The project then sends through Platform when `platform_mail` allows it, and else sends no mail.
+- **Removing the resource** removes the server in use and the pending one. The project then sends through Platform when `platform_mail` allows it, and else sends no sign-in mail, except through the server of the organization of a person.
 
-`platform_mail` lets a project without a server of its own send through the server of Platform. `platform_mail_limit` is the most mails in a calendar month in UTC; leave it out for no limit. Every project has this setting, so a create takes over the present one. Removing the resource sets it to `false` without a limit, as for a new project.
+`platform_mail` lets a project send through the server of Platform, or of the environment. Sign-in mail goes that way only when neither the project nor the organization of the person has a server. `platform_mail_limit` is the most mails in a calendar month in UTC; leave it out for no limit. Every project has this setting, so a create takes over the present one. Removing the resource sets it to `false` without a limit, as for a new project.
 
 An application can have its own `email_sender_name` and `email_sender_address`:
 

@@ -154,9 +154,11 @@ func TestProjectMailServerLifecycle(t *testing.T) {
 
 	core.pending = &savedServer{projectMailServerInput{Host: "smtp.hand.test", Port: 465, TLS: "implicit", Username: "hand", SenderName: "Hand", SenderAddress: "hand@shop.test"}, "x"}
 	run.ok(run.read())
-	if run.attribute("host") != "smtp.hand.test" || run.attribute("status") != "pending" {
-		t.Fatal("a server that somebody saved by hand is not shown")
+	byHand := projectMailServerModel{
+		ProjectNumber: types.StringValue(shopNumber), Host: types.StringValue("smtp.hand.test"), Port: types.Int64Value(465), TLS: types.StringValue("implicit"),
+		Username: types.StringValue("hand"), PasswordVersion: types.Int64Value(3), SenderName: types.StringValue("Hand"), SenderAddress: types.StringValue("hand@shop.test"),
 	}
+	run.is(savedAs(byHand, "pending"))
 
 	for range 2 {
 		run.ok(run.delete())
@@ -278,25 +280,30 @@ func TestProjectMailServerChecksThePlan(t *testing.T) {
 		plan    projectMailServerModel
 		refused bool
 	}{
-		"nothing new":               {state, change(2, func(*projectMailServerModel) {}), false},
-		"other user, same password": {state, change(2, func(m *projectMailServerModel) { m.Username = types.StringValue("x") }), false},
-		"other sender":              {state, change(2, func(m *projectMailServerModel) { m.SenderName = types.StringValue("x") }), false},
-		"other host":                {state, change(2, host), true},
-		"other port":                {state, change(2, port), true},
-		"other TLS mode":            {state, change(2, implicit), true},
-		"other host with password":  {state, change(3, host), false},
-		"other TLS with password":   {state, change(3, implicit), false},
-		"host not known yet":        {state, change(2, func(m *projectMailServerModel) { m.Host = types.StringUnknown() }), false},
-		"lower version":             {state, change(1, func(*projectMailServerModel) {}), true},
-		"version zero":              {imported, change(0, func(*projectMailServerModel) {}), true},
-		"after an import":           {imported, change(1, host), false},
-		"another project":           {state, change(2, func(m *projectMailServerModel) { host(m); m.ProjectNumber = types.StringValue("1000000000000002") }), false},
-		"port 465 with starttls":    {state, change(3, func(m *projectMailServerModel) { m.Port = types.Int64Value(465) }), true},
-		"port 587 with implicit":    {state, change(3, func(m *projectMailServerModel) { m.TLS = types.StringValue("implicit") }), true},
-		"port 25":                   {state, change(3, func(m *projectMailServerModel) { m.Port = types.Int64Value(25) }), true},
-		"port not known yet":        {state, change(3, func(m *projectMailServerModel) { m.Port = types.Int64Unknown() }), false},
-		"TLS mode not known yet":    {state, change(3, func(m *projectMailServerModel) { m.TLS = types.StringUnknown() }), false},
-		"version not known yet":     {state, change(2, func(m *projectMailServerModel) { host(m); m.PasswordVersion = types.Int64Unknown() }), false},
+		"nothing new":              {state, change(2, func(*projectMailServerModel) {}), false},
+		"other user":               {state, change(2, func(m *projectMailServerModel) { m.Username = types.StringValue("x") }), true},
+		"other sender":             {state, change(2, func(m *projectMailServerModel) { m.SenderName = types.StringValue("x") }), false},
+		"other host":               {state, change(2, host), true},
+		"other port":               {state, change(2, port), true},
+		"other TLS mode":           {state, change(2, implicit), true},
+		"other host with password": {state, change(3, host), false},
+		"other TLS with password":  {state, change(3, implicit), false},
+		"host not known yet":       {state, change(2, func(m *projectMailServerModel) { m.Host = types.StringUnknown() }), false},
+		"lower version":            {state, change(1, func(*projectMailServerModel) {}), true},
+		"version zero":             {imported, change(0, func(*projectMailServerModel) {}), true},
+		"after an import":          {imported, change(1, host), false},
+		"another project":          {state, change(2, func(m *projectMailServerModel) { host(m); m.ProjectNumber = types.StringValue("1000000000000002") }), false},
+		"port 465 with starttls":   {state, change(3, func(m *projectMailServerModel) { m.Port = types.Int64Value(465) }), true},
+		"port 587 with implicit":   {state, change(3, func(m *projectMailServerModel) { m.TLS = types.StringValue("implicit") }), true},
+		"port 25":                  {state, change(3, func(m *projectMailServerModel) { m.Port = types.Int64Value(25) }), true},
+		"port 2525":                {state, change(3, port), false},
+		"port 465, TLS not known":  {state, change(3, func(m *projectMailServerModel) { m.Port, m.TLS = types.Int64Value(465), types.StringUnknown() }), false},
+		"only the port not known":  {state, change(2, func(m *projectMailServerModel) { m.Port = types.Int64Unknown() }), false},
+		"only TLS not known":       {state, change(2, func(m *projectMailServerModel) { m.TLS = types.StringUnknown() }), false},
+		"only the user not known":  {state, change(2, func(m *projectMailServerModel) { m.Username = types.StringUnknown() }), false},
+		"port not known yet":       {state, change(3, func(m *projectMailServerModel) { m.Port = types.Int64Unknown() }), false},
+		"TLS mode not known yet":   {state, change(3, func(m *projectMailServerModel) { m.TLS = types.StringUnknown() }), false},
+		"version not known yet":    {state, change(2, func(m *projectMailServerModel) { host(m); m.PasswordVersion = types.Int64Unknown() }), false},
 	} {
 		run := newMailRun(t, &mailCore{})
 		run.ok(run.state.Set(t.Context(), test.state))
@@ -369,6 +376,7 @@ func TestProjectPlatformMailLifecycle(t *testing.T) {
 	run.ok(run.importID(shopNumber))
 	run.ok(run.read())
 	is(platformMail(true, types.Int64Null()))
+	run.ok(run.state.Set(t.Context(), platformMail(true, types.Int64Value(9))))
 	run.ok(run.delete())
 	want := []string{
 		`PUT /platform-mail {"platform_mail":true,"platform_mail_limit":500}`,
@@ -380,6 +388,52 @@ func TestProjectPlatformMailLifecycle(t *testing.T) {
 	}
 }
 
+func TestMailTextFollowsTheRulesOfCore(t *testing.T) {
+	long := strings.Repeat("a", 64)
+	for name, test := range map[string]struct {
+		check        validator.String
+		good, refuse []string
+	}{
+		"address": {senderAddressValidator[0],
+			[]string{"hello@Shop.test", "a.b+c_d'e@shop.test", long + "@shop.test"},
+			[]string{"@shop.test", "Shop <hello@shop.test>", "hello@shop", "a@b@shop.test", "a..b@shop.test", ".a@shop.test", "a.@shop.test", "a,b@shop.test",
+				"a\n@shop.test", "\u00e9@shop.test", long + "a@shop.test", "a@" + strings.Repeat("a.", 100) + "test", ""}},
+		"name": {senderNameValidator[0],
+			[]string{strings.Repeat("\u00e9", 100), "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"},
+			[]string{strings.Repeat("a", 101), "a<b", "a>b", `a"b`, "a\nb", ""}},
+		"user name": {mailUsernameValidator[0], []string{"a", strings.Repeat("a", 320)}, []string{"", "a\nb", "\u00e9", "a\x7f"}},
+		"password":  {mailPasswordValidator[0], []string{"a", strings.Repeat("a", 1000)}, []string{"", "a\nb", "\u00e9"}},
+	} {
+		for _, value := range test.good {
+			if !accepts(t, test.check, value) {
+				t.Errorf("%s: %q is refused", name, value)
+			}
+		}
+		for _, value := range test.refuse {
+			if accepts(t, test.check, value) {
+				t.Errorf("%s: %q is accepted", name, value)
+			}
+		}
+	}
+	application := newResourceRun(t, &oidcApplicationResource{}).state.Schema.(schema.Schema).Attributes
+	for _, name := range []string{"email_sender_name", "email_sender_address"} {
+		if checks := application[name].(schema.StringAttribute).Validators; len(checks) != 1 || accepts(t, checks[0], "<") {
+			t.Errorf("%s of an application is not checked", name)
+		}
+	}
+}
+
+func TestProjectMailServerRefusesAnIncompleteAnswer(t *testing.T) {
+	core := &mailCore{current: &savedServer{}}
+	run := newMailRun(t, core)
+	state := savedAs(mailServer("smtp.shop.test", "shop", "", 1), "current")
+	run.ok(run.state.Set(t.Context(), state))
+	if !run.read().HasError() {
+		t.Error("a server without a host is accepted")
+	}
+	run.is(state)
+}
+
 func TestProjectMailWithoutItsProject(t *testing.T) {
 	gone := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/oauth/v2/token" {
@@ -389,11 +443,6 @@ func TestProjectMailWithoutItsProject(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	})
 	api := resourceClient{api: adminClient(t, gone)}
-	for _, address := range []string{"@shop.test", "Shop <hello@shop.test>", "hello@shop", "a@b@shop.test"} {
-		if accepts(t, senderAddressValidator[0], address) {
-			t.Errorf("%q is accepted", address)
-		}
-	}
 	platform := newResourceRun(t, &projectPlatformMailResource{api})
 	platform.ok(platform.state.Set(t.Context(), platformMail(true, types.Int64Null())))
 	server := newResourceRun(t, &projectMailServerResource{api})
@@ -423,7 +472,16 @@ func TestProjectPlatformMailFailures(t *testing.T) {
 			t.Errorf("%s: update or delete", name)
 		}
 	}
-	limit := newResourceRun(t, &projectPlatformMailResource{}).state.Schema.(schema.Schema).Attributes["platform_mail_limit"].(schema.Int64Attribute)
+	unready := newResourceRun(t, &projectPlatformMailResource{})
+	unready.ok(unready.state.Set(t.Context(), state))
+	if !unready.delete().HasError() {
+		t.Error("a delete without a client is accepted")
+	}
+	attributes := unready.state.Schema.(schema.Schema).Attributes
+	if number := attributes["project_number"].(schema.StringAttribute); len(number.PlanModifiers) != 1 || accepts(t, number.Validators[0], "1") {
+		t.Error("project_number is not checked or does not replace")
+	}
+	limit := attributes["platform_mail_limit"].(schema.Int64Attribute)
 	for value, valid := range map[int64]bool{0: false, 1: true, 2147483647: true, 2147483648: false} {
 		var resp validator.Int64Response
 		limit.Validators[0].ValidateInt64(t.Context(), validator.Int64Request{ConfigValue: types.Int64Value(value)}, &resp)

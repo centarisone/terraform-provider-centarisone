@@ -3,7 +3,9 @@ package provider
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
@@ -31,18 +33,21 @@ var mailPasswordValidator = []validator.String{stringCheck{
 }}
 
 var senderNameValidator = []validator.String{stringCheck{
-	description: `Use 1 to 100 characters, with no leading or trailing whitespace, no invisible characters and no <, > or ".`,
+	description: `Use 1 to 100 characters, with no leading or trailing whitespace, no line breaks and no <, > or ".`,
 	valid: func(value string) bool {
 		return value != "" && value == strings.TrimSpace(value) && utf8.RuneCountInString(value) <= 100 &&
-			!strings.ContainsAny(value, `<>"`) && !strings.ContainsFunc(value, isInvisible)
+			!strings.ContainsAny(value, `<>"`) && !strings.ContainsFunc(value, unicode.IsControl)
 	},
 }}
+
+var senderLocalPart = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$")
 
 var senderAddressValidator = []validator.String{stringCheck{
 	description: "Use an email address such as hello@example.com, without a name.",
 	valid: func(value string) bool {
 		local, domain, _ := strings.Cut(value, "@")
-		return local != "" && len(value) <= 254 && !strings.ContainsAny(value, " <>\"") && signInHost.MatchString(strings.ToLower(domain))
+		return len(value) <= 254 && len(local) <= 64 && senderLocalPart.MatchString(local) &&
+			len(domain) <= 200 && signInHost.MatchString(strings.ToLower(domain))
 	},
 }}
 
@@ -119,7 +124,7 @@ func (r *projectMailServerResource) Schema(_ context.Context, _ resource.SchemaR
 		Description: "The own mail server of a project. An apply saves it as pending. It sends mail only after an operator sends a test mail and confirms its code in Business; until then nothing changes in how the project sends. Only an operator service account can manage it, and the built-in project has none.",
 		Attributes: map[string]schema.Attribute{
 			"project_number":   schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange, Description: "The 16-digit number of the project."},
-			"host":             schema.StringAttribute{Validators: hostValidator, Required: true, Description: "Public DNS name of the server in lowercase. Another host, port or tls needs the password and a higher password_version."},
+			"host":             schema.StringAttribute{Validators: hostValidator, Required: true, Description: "Public DNS name of the server in lowercase. Another host, port, tls or username needs the password and a higher password_version."},
 			"port":             schema.Int64Attribute{Required: true, Description: "465, 587 or 2525."},
 			"tls":              schema.StringAttribute{Validators: oneOf("implicit", "starttls"), Required: true, Description: "implicit for port 465, starttls for ports 587 and 2525."},
 			"username":         schema.StringAttribute{Validators: mailUsernameValidator, Required: true},
@@ -150,7 +155,8 @@ func (m projectMailServerModel) portProblem() string {
 func (m projectMailServerModel) otherServer(state projectMailServerModel) bool {
 	return !m.Host.IsUnknown() && !m.Host.Equal(state.Host) ||
 		!m.Port.IsUnknown() && !m.Port.Equal(state.Port) ||
-		!m.TLS.IsUnknown() && !m.TLS.Equal(state.TLS)
+		!m.TLS.IsUnknown() && !m.TLS.Equal(state.TLS) ||
+		!m.Username.IsUnknown() && !m.Username.Equal(state.Username)
 }
 
 // ModifyPlan refuses another server without its password, which CentarisOne would refuse during the apply.
@@ -189,7 +195,7 @@ func (r *projectMailServerResource) ModifyPlan(ctx context.Context, req resource
 	case version < state.PasswordVersion.ValueInt64():
 		refuse("Increment password_version to send the password again.")
 	case plan.otherServer(state) && plan.PasswordVersion.Equal(state.PasswordVersion):
-		refuse("Another host, port or tls needs the password. Set password_wo to the password of that server and increment password_version. If you did not change them, somebody saved another server outside Terraform.")
+		refuse("Another host, port, tls or username needs the password. Set password_wo to the password of that server and increment password_version. If you did not change them, somebody saved another server outside Terraform.")
 	}
 }
 

@@ -47,7 +47,7 @@ func (r *projectPlatformMailResource) Metadata(_ context.Context, req resource.M
 
 func (r *projectPlatformMailResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Whether a project without a mail server of its own may send through the server of Platform. Every project has this setting: a create takes over the present one, and a destroy sets it back to false without a limit, as for a new project. Only an operator service account can manage it, and not for the built-in project.",
+		Description: "Whether a project may send through the mail server of Platform. A project with a mail server of its own needs it too: mail to set a password, add an address, connect an account or change the second factor goes only this way. Every project has this setting: a create takes over the present one, and a destroy sets it back to false without a limit, as for a new project. Only an operator service account can manage it, and not for the built-in project.",
 		Attributes: map[string]schema.Attribute{
 			"project_number":      schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange, Description: "The 16-digit number of the project."},
 			"platform_mail":       schema.BoolAttribute{Required: true, Description: "Whether mail of the project may go through Platform."},

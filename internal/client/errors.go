@@ -58,6 +58,11 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
+func HasCode(err error, code string) bool {
+	var answer *Error
+	return errors.As(err, &answer) && answer.Code == code
+}
+
 func NamesField(err error, field string) bool {
 	var answer *Error
 	return errors.As(err, &answer) &&

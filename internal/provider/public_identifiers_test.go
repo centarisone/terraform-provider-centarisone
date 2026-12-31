@@ -191,6 +191,13 @@ type failing struct{ err error }
 
 func (f failing) Do(context.Context, string, string, any, any) error { return f.err }
 
+type recording struct{ see func(any) }
+
+func (r recording) Do(_ context.Context, _, _ string, input, _ any) error {
+	r.see(input)
+	return nil
+}
+
 func TestCreateWithoutAnAnswerTellsHowToImport(t *testing.T) {
 	unconfirmed := adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/oauth/v2/token" {
@@ -315,6 +322,8 @@ func TestImportRefusesOtherIdentifiers(t *testing.T) {
 		"project":         {&projectResource{}, []string{uuid, "shop", ""}},
 		"application":     {&oidcApplicationResource{}, []string{uuid, "shop-api", shopNumber, shopNumber + ":", uuid + ":shop-api", shopNumber + ":a/b"}},
 		"service account": {&applicationServiceAccountResource{}, []string{uuid, shopNumber, "shop:shop-api"}},
+		"permission":      {&permissionResource{}, []string{"", "product.read", shopNumber, shopNumber + ":", shopNumber + ":Product", shopNumber + ":a/b", uuid + ":product.read"}},
+		"role":            {&roleResource{}, []string{"", "owner", shopNumber + ":", shopNumber + ":a.b", shopNumber + ":" + uuid, "shop:owner"}},
 		"subscription":    {&organizationSubscriptionResource{}, []string{uuid + ":" + uuid, brandShop, brandShop + ":shop", "brand:" + shopNumber}},
 	} {
 		for _, id := range test.ids {

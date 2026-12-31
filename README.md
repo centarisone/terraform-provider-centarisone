@@ -82,9 +82,47 @@ When the project already has a client, the create is refused. Import that client
 
 Another `project_number` or `identity_provider` removes the old client before it sets the new one. If CentarisOne then refuses the new one, the old project uses the client of the server.
 
+## Permissions and roles of a project
+
+```hcl
+resource "centarisone_permission" "shop" {
+  for_each = {
+    "product.read"  = "See the products"
+    "product.write" = "Change the products"
+  }
+
+  project_number = centarisone_project.shop.project_number
+  key            = each.key
+  description    = each.value
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
+resource "centarisone_role" "cashier" {
+  project_number = centarisone_project.shop.project_number
+  key            = "cashier"
+  name           = "Cashier"
+  permissions    = [centarisone_permission.shop["product.read"].key]
+}
+```
+
+This needs a CentarisOne release after 0.2.0. An `operator` service account manages every project except the built-in one. An `infra_as_code` service account manages its own project. A `backend` one only reads roles.
+
+**Permission.** CentarisOne refuses to delete a permission that a role or a policy still has. Keep `create_before_destroy = true` on every permission: without it Terraform deletes the permission before it changes the role, and the apply fails each time. The key of a deleted permission is free again.
+
+**Role.** `permissions` is the complete list, and `["*"]` gives every permission of the project. Leave it out for a role without permissions. A role that belongs to one organization is not managed here.
+
+The key of a role is never free again, also after a delete. Another `key` therefore deletes the role and makes a new one, and do not use `-replace` or `taint` on a role. A deleted role stops at once for everybody who has it:
+
+- People do not get the new role. Give it to them in Business.
+- Groups lose it.
+- An application that adds people with this role at their first sign-in adds nobody until its setting names another role.
+
 ## Resources
 
-Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, and a slug for applications and identity providers. The provider doesn't take UUIDs.
+Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, a slug for applications and identity providers, and a key for permissions and roles. The provider doesn't take UUIDs.
 
 ```hcl
 data "centarisone_organization" "operator" {
@@ -128,6 +166,7 @@ A slug is never free again, also after its project or application is deleted, so
 | `centarisone_oidc_application` | `project_number:slug` |
 | `centarisone_application_service_account` | `project_number:application_slug` |
 | `centarisone_project_identity_provider` | `project_number:identity_provider` |
+| `centarisone_permission`, `centarisone_role` | `project_number:key` |
 | `centarisone_organization_subscription` | `organization_number:project_number` |
 
 ## Errors and lost answers
@@ -136,7 +175,7 @@ An error shows the code, the message, the fields and the request ID of CentarisO
 
 The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so CentarisOne answers a repeated one with the first result. After an error of its own CentarisOne can run the write again, with the same values.
 
-When the create of a project, an application or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
+When the create of a project, an application, a role, a permission or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
 
 ## Built-in resources
 

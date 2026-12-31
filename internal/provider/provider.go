@@ -91,6 +91,8 @@ func (p *centarisOneProvider) Resources(_ context.Context) []func() resource.Res
 		NewProjectResource,
 		NewProjectDomainResource,
 		NewProjectIdentityProviderResource,
+		NewPermissionResource,
+		NewRoleResource,
 		NewOrganizationSubscriptionResource,
 		NewOIDCApplicationResource,
 		NewApplicationServiceAccountResource,

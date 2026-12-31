@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.3.0](https://github.com/centarisone/terraform-provider-centarisone/compare/v0.2.0...v0.3.0) (2026-12-31)
+
+
+### Features
+
+* manage the Google client of a project ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+* manage the groups of an organization ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+* manage the mail server of a project and its mail through Platform ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+* manage the permissions and roles of a project ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+* manage the policies of a project ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+* set the sender name and address of an application ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+
+
+### Bug Fixes
+
+* hide more forms of a secret in an error ([6bf1625](https://github.com/centarisone/terraform-provider-centarisone/commit/6bf1625a2b360fce84377c4a71e899c8a1c149e2))
+
 ## [0.2.0](https://github.com/centarisone/terraform-provider-centarisone/compare/v0.1.0...v0.2.0) (2026-12-30)
 
 

@@ -113,7 +113,7 @@ func TestErrorHidesSecrets(t *testing.T) {
 }
 
 func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
-	const secret = `~~~???se"cret+of/the%app x`
+	const secret = `~~~???se"cret+of/the%app x&y`
 	const credentials = "test-client1:test-secret"
 	api := answering(t, 400, "")
 	api.clientID = "test-client1"
@@ -123,6 +123,12 @@ func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
 		"query":       url.QueryEscape(secret),
 		"path":        url.PathEscape(secret),
 		"quoted":      strconv.Quote(secret),
+		"JSON":        `~~~???se\"cret+of/the%app x\u0026y`,
+		"small query": smallEscapes(url.QueryEscape(secret)),
+		"small path":  smallEscapes(url.PathEscape(secret)),
+		"JSON slash":  `~~~???se\"cret+of\/the%app x\u0026y`,
+		"slash only":  `~~~???se\"cret+of\/the%app x&y`,
+		"base64 raw":  base64.RawStdEncoding.EncodeToString([]byte(secret)),
 		"base64":      base64.StdEncoding.EncodeToString([]byte(secret)),
 		"base64 URL":  base64.RawURLEncoding.EncodeToString([]byte(secret)),
 		"credentials": base64.StdEncoding.EncodeToString([]byte(credentials)),
@@ -140,6 +146,21 @@ func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
 		err = api.Do(t.Context(), http.MethodPost, "/projects/1/applications", map[string]string{"client_secret": secret}, nil)
 		if err == nil || err.Error() != "HTTP 400: <[redacted]>" && err.Error() != `HTTP 400: <"[redacted]">` {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestErrorHidesAPassword(t *testing.T) {
+	err := answering(t, 400, `{"message":"no mail-password here"}`).Do(t.Context(), http.MethodPut, "/projects/1/mail-settings", map[string]string{"password": "mail-password"}, nil)
+	if err == nil || !strings.HasPrefix(err.Error(), "HTTP 400: no [redacted] here") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestErrorHidesASecretWithInvisibleCharacters(t *testing.T) {
+	for _, secret := range []string{"test-only\u200b", "test\nonly", "\x00test-only"} {
+		if got := shown("<"+secret+">", []string{secret}); got != "<[redacted]>" {
+			t.Errorf("%q: %q", secret, got)
 		}
 	}
 }

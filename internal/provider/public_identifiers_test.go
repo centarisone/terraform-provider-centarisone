@@ -100,16 +100,17 @@ func applicationPlan(name string, version int64) oidcApplicationModel {
 		RedirectURIs: list("https://shop.test/callback"), PostLogoutRedirectURIs: list("https://shop.test/"),
 		IdentityProviders: types.SetValueMust(types.StringType, []attr.Value{types.StringValue("google")}),
 		LogoutURI:         types.StringValue("https://shop.test/logout"), LogoutNeedsSession: types.BoolValue(true),
+		EmailSenderName: types.StringValue("Shop"), EmailSenderAddress: types.StringValue("hello@shop.test"),
 		ClientSecret: types.StringValue("test-only"), ClientSecretVersion: types.Int64Value(version),
 	}
 }
 
 func TestOIDCApplicationIsKnownByProjectAndSlug(t *testing.T) {
 	application := `{"project_number":"` + shopNumber + `","slug":"shop-api","name":"Shop API","protocol":"oidc","client_id":"external",` +
-		`"client_type":"confidential","redirect_uris":["https://shop.test/callback"],"post_logout_redirect_uris":["https://shop.test/"],"identity_providers":["google"],"status":"inactive","backchannel_logout_uri":"https://shop.test/logout","backchannel_logout_session_required":true}`
+		`"client_type":"confidential","redirect_uris":["https://shop.test/callback"],"post_logout_redirect_uris":["https://shop.test/"],"identity_providers":["google"],"status":"inactive","backchannel_logout_uri":"https://shop.test/logout","backchannel_logout_session_required":true,"email_sender_name":"Shop","email_sender_address":"hello@shop.test"}`
 	all := "/projects/" + shopNumber + "/applications"
 	one := all + "/shop-api"
-	settings := []string{"name", "status", "redirect_uris", "post_logout_redirect_uris", "identity_providers", "backchannel_logout_uri", "backchannel_logout_session_required"}
+	settings := []string{"name", "status", "redirect_uris", "post_logout_redirect_uris", "identity_providers", "backchannel_logout_uri", "backchannel_logout_session_required", "email_sender_name", "email_sender_address"}
 	core := &adminCore{
 		fields: map[string][]string{
 			"POST " + all:                    append([]string{"slug", "protocol", "client_type", "client_secret"}, settings...),
@@ -139,7 +140,7 @@ func TestOIDCApplicationIsKnownByProjectAndSlug(t *testing.T) {
 	sameCalls(t, core.calls, "POST "+all, "GET "+one, "PATCH "+one, "POST "+one+"/rotate-secret", "DELETE "+one, "GET "+one)
 }
 
-func TestOIDCApplicationClearsItsLogoutAddress(t *testing.T) {
+func TestOIDCApplicationClearsWhatIsLeftOut(t *testing.T) {
 	var sent map[string]any
 	run := newResourceRun(t, &oidcApplicationResource{resourceClient{api: adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path == "/oauth/v2/token" {
@@ -152,21 +153,31 @@ func TestOIDCApplicationClearsItsLogoutAddress(t *testing.T) {
 	run.ok(run.state.Set(t.Context(), applicationPlan("Shop API", 1)))
 	cleared := applicationPlan("Shop API", 1)
 	cleared.LogoutURI, cleared.LogoutNeedsSession = types.StringNull(), types.BoolValue(false)
+	cleared.EmailSenderName, cleared.EmailSenderAddress = types.StringNull(), types.StringNull()
 	run.ok(run.update(cleared))
 	if value, found := sent["backchannel_logout_uri"]; !found || value != nil || sent["backchannel_logout_session_required"] != false {
 		t.Fatalf("sent %v", sent)
 	}
-	var uri types.String
-	run.ok(run.state.GetAttribute(t.Context(), path.Root("backchannel_logout_uri"), &uri))
-	if !uri.IsNull() {
-		t.Fatalf("state keeps %v", uri)
+	for _, name := range []string{"email_sender_name", "email_sender_address"} {
+		if value, found := sent[name]; !found || value != nil {
+			t.Errorf("%s: sent %v", name, value)
+		}
+	}
+	for _, name := range []string{"backchannel_logout_uri", "email_sender_name", "email_sender_address"} {
+		var value types.String
+		run.ok(run.state.GetAttribute(t.Context(), path.Root(name), &value))
+		if !value.IsNull() {
+			t.Errorf("the state keeps %s = %v", name, value)
+		}
 	}
 }
 
-func TestOIDCApplicationSendsAChangeOfOneLogoutSetting(t *testing.T) {
+func TestOIDCApplicationSendsAChangeOfOneSetting(t *testing.T) {
 	for name, change := range map[string]func(*oidcApplicationModel){
-		"address": func(m *oidcApplicationModel) { m.LogoutURI = types.StringValue("https://shop.test/other") },
-		"session": func(m *oidcApplicationModel) { m.LogoutNeedsSession = types.BoolValue(false) },
+		"address":        func(m *oidcApplicationModel) { m.LogoutURI = types.StringValue("https://shop.test/other") },
+		"session":        func(m *oidcApplicationModel) { m.LogoutNeedsSession = types.BoolValue(false) },
+		"sender name":    func(m *oidcApplicationModel) { m.EmailSenderName = types.StringNull() },
+		"sender address": func(m *oidcApplicationModel) { m.EmailSenderAddress = types.StringValue("other@shop.test") },
 	} {
 		patches := 0
 		run := newResourceRun(t, &oidcApplicationResource{resourceClient{api: adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -190,6 +201,13 @@ func TestOIDCApplicationSendsAChangeOfOneLogoutSetting(t *testing.T) {
 type failing struct{ err error }
 
 func (f failing) Do(context.Context, string, string, any, any) error { return f.err }
+
+type recording struct{ see func(any) }
+
+func (r recording) Do(_ context.Context, _, _ string, input, _ any) error {
+	r.see(input)
+	return nil
+}
 
 func TestCreateWithoutAnAnswerTellsHowToImport(t *testing.T) {
 	unconfirmed := adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -315,6 +333,10 @@ func TestImportRefusesOtherIdentifiers(t *testing.T) {
 		"project":         {&projectResource{}, []string{uuid, "shop", ""}},
 		"application":     {&oidcApplicationResource{}, []string{uuid, "shop-api", shopNumber, shopNumber + ":", uuid + ":shop-api", shopNumber + ":a/b"}},
 		"service account": {&applicationServiceAccountResource{}, []string{uuid, shopNumber, "shop:shop-api"}},
+		"permission":      {&permissionResource{}, []string{"", "product.read", shopNumber, shopNumber + ":", shopNumber + ":Product", shopNumber + ":a/b", uuid + ":product.read"}},
+		"role":            {&roleResource{}, []string{"", "owner", shopNumber + ":", shopNumber + ":a.b", shopNumber + ":" + uuid, "shop:owner"}},
+		"policy":          {&policyResource{}, []string{"", "office-hours", shopNumber + ":", shopNumber + ":Office", "shop:office-hours"}},
+		"group":           {&groupResource{}, []string{"", "cashiers", brandShop + ":", brandShop + ":Cashiers", "brand:cashiers"}},
 		"subscription":    {&organizationSubscriptionResource{}, []string{uuid + ":" + uuid, brandShop, brandShop + ":shop", "brand:" + shopNumber}},
 	} {
 		for _, id := range test.ids {

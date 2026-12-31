@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -51,10 +52,16 @@ func addAPIError(diagnostics *diag.Diagnostics, action string, err error) {
 	diagnostics.AddError(action, err.Error())
 }
 
+var errIncompleteAnswer = errors.New("the answer of CentarisOne is not complete")
+
+func addIncompleteAnswer(diagnostics *diag.Diagnostics, action string) {
+	addAPIError(diagnostics, action, errIncompleteAnswer)
+}
+
 func addCreateError(diagnostics *diag.Diagnostics, action, importID string, err error) {
 	detail := err.Error()
 	if client.IsUnconfirmed(err) {
-		detail += "\n\nCentarisOne may have created it. Look before you apply again: its slug is never free again. If it exists, import it with " + importID + "."
+		detail += "\n\nCentarisOne may have created it. Look before you apply again. If it exists, import it with " + importID + "."
 	}
 	diagnostics.AddError(action, detail)
 }
@@ -76,11 +83,15 @@ func importProjectNumber(ctx context.Context, req resource.ImportStateRequest, r
 }
 
 func importInProject(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse, attribute string) {
-	project, name, _ := strings.Cut(req.ID, ":")
-	if !resourceNumber.MatchString(project) || !isSlug(name) {
-		resp.Diagnostics.AddError("Invalid CentarisOne import ID", "Expected project_number:"+attribute+".")
+	importUnder(ctx, req, resp, "project_number", attribute, isSlug)
+}
+
+func importUnder(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse, parent, attribute string, valid func(string) bool) {
+	number, name, _ := strings.Cut(req.ID, ":")
+	if !resourceNumber.MatchString(number) || !valid(name) {
+		resp.Diagnostics.AddError("Invalid CentarisOne import ID", "Expected "+parent+":"+attribute+".")
 		return
 	}
-	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("project_number"), types.StringValue(project))...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(parent), types.StringValue(number))...)
 	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root(attribute), types.StringValue(name))...)
 }

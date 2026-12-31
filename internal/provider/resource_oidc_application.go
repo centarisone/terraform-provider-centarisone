@@ -33,6 +33,8 @@ type oidcApplicationModel struct {
 	LogoutURI              types.String `tfsdk:"backchannel_logout_uri"`
 	LogoutNeedsSession     types.Bool   `tfsdk:"backchannel_logout_session_required"`
 	IdentityProviders      types.Set    `tfsdk:"identity_providers"`
+	EmailSenderName        types.String `tfsdk:"email_sender_name"`
+	EmailSenderAddress     types.String `tfsdk:"email_sender_address"`
 	ClientSecret           types.String `tfsdk:"client_secret_wo"`
 	ClientSecretVersion    types.Int64  `tfsdk:"client_secret_version"`
 }
@@ -50,6 +52,8 @@ type oidcApplicationRecord struct {
 	LogoutURI              *string  `json:"backchannel_logout_uri"`
 	LogoutNeedsSession     bool     `json:"backchannel_logout_session_required"`
 	IdentityProviders      []string `json:"identity_providers"`
+	EmailSenderName        *string  `json:"email_sender_name"`
+	EmailSenderAddress     *string  `json:"email_sender_address"`
 }
 
 func (m oidcApplicationModel) collection() string {
@@ -82,6 +86,8 @@ func (r *oidcApplicationResource) Schema(_ context.Context, _ resource.SchemaReq
 			"backchannel_logout_uri":              schema.StringAttribute{Optional: true, Description: "HTTPS address of the application's server that CentarisOne calls when a session ends. Leave it out for none."},
 			"backchannel_logout_session_required": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(false), Description: "Whether the application needs the session ID in the logout token."},
 			"identity_providers":                  schema.SetAttribute{Description: "Slugs of the sign-in providers the application offers.", Optional: true, Computed: true, ElementType: types.StringType, Default: emptySet},
+			"email_sender_name":                   schema.StringAttribute{Validators: senderNameValidator, Optional: true, Description: "Name that people see in the sign-in mail of this application. Leave it out for the name of the mail server that sends."},
+			"email_sender_address":                schema.StringAttribute{Validators: senderAddressValidator, Optional: true, Description: "Address of the sign-in mail of this application, on a domain that the CentarisOne server allows. It counts only on the domain of the mail server that sends. Leave it out for the address of that server."},
 			"client_secret_wo":                    schema.StringAttribute{Optional: true, Sensitive: true, WriteOnly: true, Description: "Caller-supplied secret for confidential clients. Required on create or rotation."},
 			"client_secret_version":               schema.Int64Attribute{Optional: true, Description: "Positive revision of the write-only client secret. Increment to rotate its value."},
 		},
@@ -119,6 +125,8 @@ func (record oidcApplicationRecord) populate(ctx context.Context, target *oidcAp
 	target.Status = types.StringValue(record.Status)
 	target.LogoutURI = types.StringPointerValue(record.LogoutURI)
 	target.LogoutNeedsSession = types.BoolValue(record.LogoutNeedsSession)
+	target.EmailSenderName = types.StringPointerValue(record.EmailSenderName)
+	target.EmailSenderAddress = types.StringPointerValue(record.EmailSenderAddress)
 	target.ClientSecret = types.StringNull()
 	var conversion diag.Diagnostics
 	target.RedirectURIs, conversion = types.ListValueFrom(ctx, types.StringType, nonNilStrings(record.RedirectURIs))
@@ -165,6 +173,8 @@ func applicationSettings(ctx context.Context, model oidcApplicationModel, diags 
 		"backchannel_logout_uri":              model.LogoutURI.ValueStringPointer(),
 		"backchannel_logout_session_required": model.LogoutNeedsSession.ValueBool(),
 		"identity_providers":                  nonNilStrings(providers),
+		"email_sender_name":                   model.EmailSenderName.ValueStringPointer(),
+		"email_sender_address":                model.EmailSenderAddress.ValueStringPointer(),
 	}
 }
 
@@ -239,7 +249,8 @@ func (r *oidcApplicationResource) Update(ctx context.Context, req resource.Updat
 	changed := !plan.Name.Equal(prior.Name) || !plan.Status.Equal(prior.Status) ||
 		!plan.RedirectURIs.Equal(prior.RedirectURIs) || !plan.PostLogoutRedirectURIs.Equal(prior.PostLogoutRedirectURIs) ||
 		!plan.LogoutURI.Equal(prior.LogoutURI) || !plan.LogoutNeedsSession.Equal(prior.LogoutNeedsSession) ||
-		!plan.IdentityProviders.Equal(prior.IdentityProviders)
+		!plan.IdentityProviders.Equal(prior.IdentityProviders) ||
+		!plan.EmailSenderName.Equal(prior.EmailSenderName) || !plan.EmailSenderAddress.Equal(prior.EmailSenderAddress)
 	if changed {
 		input := applicationSettings(ctx, plan, &resp.Diagnostics)
 		if resp.Diagnostics.HasError() {

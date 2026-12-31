@@ -2,7 +2,25 @@
 
 This provider manages the CentarisOne resources needed for an internal product bootstrap. It uses OAuth client credentials. CentarisOne enforces the permissions of the configured service account.
 
-Go module: `github.com/centarisone/terraform-provider-centarisone`. Terraform source address: `centarisone/centarisone`. It is not published yet, so local use goes through `dev_overrides`.
+```hcl
+terraform {
+  required_providers {
+    centarisone = {
+      source = "centarisone/centarisone"
+    }
+  }
+}
+```
+
+## Which CentarisOne it needs
+
+Every resource needs a CentarisOne release after 0.2.0, because CentarisOne 0.2.0 names projects and applications by UUID in its API.
+
+| Resource | Also needs | Tried with |
+| --- | --- | --- |
+| `centarisone_project_identity_provider`, `centarisone_group` | The rule that lets an `operator` service account write them | A fake server only |
+| `centarisone_permission`, `centarisone_role`, `centarisone_policy` | | A fake server only |
+| All others | | A local CentarisOne, built from its next version |
 
 ## Local development
 
@@ -114,7 +132,7 @@ This needs a CentarisOne release after 0.2.0. An `operator` service account mana
 
 **Role.** `permissions` is the complete list, and `["*"]` gives every permission of the project. Leave it out for a role without permissions. A role that belongs to one organization is not managed here.
 
-The key of a role is never free again, also after a delete. Another `key` therefore deletes the role and makes a new one, and do not use `-replace` or `taint` on a role. A deleted role stops at once for everybody who has it:
+The key of a role is never free again, also after a delete. Another `key` therefore deletes the role and makes a new one, and do not use `-replace` or `taint` on a role. A deleted role stops for everybody who has it, at the latest when their access token ends:
 
 - People do not get the new role. Give it to them in Business.
 - Groups lose it. A `centarisone_group` that refers to the role gets the new one in the same run.
@@ -173,7 +191,7 @@ People are added and removed in Business. Terraform does not read them, and the 
 
 The key of a group is never free again, also after a delete. Another `key` or `organization_number` makes a new group with nobody in it, and everybody in the old one loses its roles. Keep `prevent_destroy = true` to stop that. CentarisOne also refuses to delete a group that a policy lists.
 
-`roles` is the complete list, so a role that somebody added in Business shows up as a change in the next plan. The organization must use the project of each role. A condition on a role cannot be written here: Terraform warns about it and refuses to change the roles of that group, because the change would remove the condition.
+`roles` is the complete list, so a role that somebody added in Business shows up as a change in the next plan. The organization must use the project of each role. When the organization has its own role with the same key, the group gets that one. A condition on a role cannot be written here: Terraform warns about it and refuses a plan that changes the roles or the key of that group, because the change would remove the condition.
 
 ## Resources
 

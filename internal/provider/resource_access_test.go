@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"reflect"
@@ -10,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/defaults"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
@@ -145,6 +147,13 @@ func TestAccessShowsRefusalsAndLostAnswers(t *testing.T) {
 		t.Errorf("role: %v", diags)
 	}
 
+	kept := answer(http.StatusForbidden, `{"code":"forbidden"}`)
+	refused := newResourceRun(t, &permissionResource{resourceClient{api: adminClient(t, kept)}})
+	refused.ok(refused.state.Set(t.Context(), permission))
+	if diags := refused.delete(); !diags.HasError() || strings.Contains(diags[0].Detail(), inUseHint) {
+		t.Errorf("permission refused: %v", diags)
+	}
+
 	inUse := answer(http.StatusUnprocessableEntity, `{"code":"permission_in_use","message":"The permission is still used by a role or policy."}`)
 	used := newResourceRun(t, &permissionResource{resourceClient{api: adminClient(t, inUse)}})
 	used.ok(used.state.Set(t.Context(), permission))
@@ -229,6 +238,76 @@ func TestAccessSchema(t *testing.T) {
 		permissions.Validators[0].ValidateSet(t.Context(), validator.SetRequest{ConfigValue: keys(key)}, &resp)
 		if resp.Diagnostics.HasError() == valid {
 			t.Errorf("role: permission %q: %v", key, resp.Diagnostics)
+		}
+	}
+}
+
+func TestAccessDefaultsGiveNothing(t *testing.T) {
+	attribute := func(r resource.Resource, name string) schema.Attribute {
+		return newResourceRun(t, r).state.Schema.(schema.Schema).Attributes[name]
+	}
+	text := func(r resource.Resource, name string) string {
+		var resp defaults.StringResponse
+		attribute(r, name).(schema.StringAttribute).Default.DefaultString(t.Context(), defaults.StringRequest{}, &resp)
+		return resp.PlanValue.String()
+	}
+	for name, r := range map[string]resource.Resource{"permission": &permissionResource{}, "role": &roleResource{}, "policy": &policyResource{}} {
+		if got := text(r, "description"); got != `""` {
+			t.Errorf("%s: description = %s", name, got)
+		}
+	}
+	if got := text(&policyResource{}, "status"); got != `"active"` {
+		t.Errorf("status of a policy = %s", got)
+	}
+	var none defaults.SetResponse
+	attribute(&roleResource{}, "permissions").(schema.SetAttribute).Default.DefaultSet(t.Context(), defaults.SetRequest{}, &none)
+	if !none.PlanValue.Equal(keys()) {
+		t.Errorf("permissions of a role = %v", none.PlanValue)
+	}
+	attribute(&groupResource{}, "roles").(schema.SetNestedAttribute).Default.DefaultSet(t.Context(), defaults.SetRequest{}, &none)
+	if !none.PlanValue.Equal(groupRoles()) {
+		t.Errorf("roles of a group = %v", none.PlanValue)
+	}
+}
+
+type incomplete struct{}
+
+func (incomplete) Do(context.Context, string, string, any, any) error { return nil }
+
+func TestAccessRefusesAnIncompleteAnswer(t *testing.T) {
+	api := resourceClient{api: incomplete{}}
+	for name, test := range map[string]struct {
+		resource resource.Resource
+		model    any
+	}{
+		"permission": {&permissionResource{api}, permissionModel{types.StringValue(shopNumber), types.StringValue("a"), types.StringValue("A")}},
+		"role":       {&roleResource{api}, roleModelOf("Manager", "", keys("*"))},
+		"policy":     {&policyResource{api}, policyOf("Hours", "deny", "true", "active", "*")},
+		"group":      {&groupResource{api}, groupOf("Cashiers", "cashier")},
+	} {
+		run := newResourceRun(t, test.resource)
+		run.ok(run.create(test.model))
+		wanted, _ := run.planned(test.model)
+		if !run.read().HasError() || !run.state.Raw.Equal(wanted.Raw) {
+			t.Errorf("%s: state = %s", name, run.state.Raw)
+		}
+	}
+	group := newResourceRun(t, &groupResource{api})
+	group.ok(group.state.Set(t.Context(), groupOf("Cashiers", "cashier")))
+	if !group.update(groupOf("Cashiers")).HasError() {
+		t.Error("the roles of a group change without a look at their conditions")
+	}
+}
+
+func TestAccessImportTakesEveryKey(t *testing.T) {
+	for id, r := range map[string]resource.Resource{
+		shopNumber + ":stock.transfer_out": &permissionResource{}, shopNumber + ":store_manager": &roleResource{},
+		shopNumber + ":office_hours": &policyResource{}, brandShop + ":night_shift": &groupResource{},
+	} {
+		run := newResourceRun(t, r)
+		run.ok(run.importID(id))
+		if _, key, _ := strings.Cut(id, ":"); run.attribute("key") != key {
+			t.Errorf("%s: key = %q", id, run.attribute("key"))
 		}
 	}
 }

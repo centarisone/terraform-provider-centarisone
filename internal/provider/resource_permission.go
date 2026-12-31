@@ -22,6 +22,7 @@ type permissionModel struct {
 }
 
 type permissionRecord struct {
+	Key         string `json:"key"`
 	Description string `json:"description"`
 }
 
@@ -53,12 +54,10 @@ func (r *permissionResource) Create(ctx context.Context, req resource.CreateRequ
 		return
 	}
 	input := map[string]string{"key": plan.Key.ValueString(), "description": plan.Description.ValueString()}
-	var record permissionRecord
-	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/projects", plan.ProjectNumber)+"/permissions", input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/projects", plan.ProjectNumber)+"/permissions", input, &permissionRecord{}); err != nil {
 		addCreateError(&resp.Diagnostics, "Create CentarisOne permission", plan.ProjectNumber.ValueString()+":"+plan.Key.ValueString(), err)
 		return
 	}
-	plan.Description = types.StringValue(record.Description)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -78,6 +77,10 @@ func (r *permissionResource) Read(ctx context.Context, req resource.ReadRequest,
 		addAPIError(&resp.Diagnostics, "Read CentarisOne permission", err)
 		return
 	}
+	if record.Key == "" {
+		addIncompleteAnswer(&resp.Diagnostics, "Read CentarisOne permission")
+		return
+	}
 	state.Description = types.StringValue(record.Description)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
@@ -89,12 +92,10 @@ func (r *permissionResource) Update(ctx context.Context, req resource.UpdateRequ
 		return
 	}
 	input := map[string]string{"description": plan.Description.ValueString()}
-	var record permissionRecord
-	if err := r.api.Do(ctx, http.MethodPatch, plan.endpoint(), input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPatch, plan.endpoint(), input, &permissionRecord{}); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne permission", err)
 		return
 	}
-	plan.Description = types.StringValue(record.Description)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 

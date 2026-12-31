@@ -115,6 +115,10 @@ func (v eachString) ValidateSet(ctx context.Context, req validator.SetRequest, r
 		if !ok {
 			continue
 		}
+		if value.IsNull() {
+			resp.Diagnostics.AddAttributeError(req.Path, "Invalid CentarisOne attribute", "A value cannot be null.")
+			continue
+		}
 		var checked validator.StringResponse
 		v.ValidateString(ctx, validator.StringRequest{Path: req.Path.AtSetValue(element), ConfigValue: value}, &checked)
 		resp.Diagnostics.Append(checked.Diagnostics...)

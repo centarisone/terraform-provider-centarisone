@@ -92,12 +92,10 @@ func (r *policyResource) Create(ctx context.Context, req resource.CreateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var record policyRecord
-	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/projects", plan.ProjectNumber)+"/policies", input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/projects", plan.ProjectNumber)+"/policies", input, &policyRecord{}); err != nil {
 		addCreateError(&resp.Diagnostics, "Create CentarisOne policy", plan.ProjectNumber.ValueString()+":"+plan.Key.ValueString(), err)
 		return
 	}
-	record.populate(ctx, &plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -117,6 +115,10 @@ func (r *policyResource) Read(ctx context.Context, req resource.ReadRequest, res
 		addAPIError(&resp.Diagnostics, "Read CentarisOne policy", err)
 		return
 	}
+	if record.Name == "" {
+		addIncompleteAnswer(&resp.Diagnostics, "Read CentarisOne policy")
+		return
+	}
 	record.populate(ctx, &state, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
@@ -131,12 +133,10 @@ func (r *policyResource) Update(ctx context.Context, req resource.UpdateRequest,
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var record policyRecord
-	if err := r.api.Do(ctx, http.MethodPatch, plan.endpoint(), input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPatch, plan.endpoint(), input, &policyRecord{}); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne policy", err)
 		return
 	}
-	record.populate(ctx, &plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 

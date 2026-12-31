@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 
@@ -49,6 +50,12 @@ func resourcePath(collection string, id types.String) string {
 
 func addAPIError(diagnostics *diag.Diagnostics, action string, err error) {
 	diagnostics.AddError(action, err.Error())
+}
+
+var errIncompleteAnswer = errors.New("the answer of CentarisOne is not complete")
+
+func addIncompleteAnswer(diagnostics *diag.Diagnostics, action string) {
+	addAPIError(diagnostics, action, errIncompleteAnswer)
 }
 
 func addCreateError(diagnostics *diag.Diagnostics, action, importID string, err error) {

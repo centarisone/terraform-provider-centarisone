@@ -79,12 +79,10 @@ func (r *roleResource) Create(ctx context.Context, req resource.CreateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var record roleRecord
-	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/projects", plan.ProjectNumber)+"/roles", input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/projects", plan.ProjectNumber)+"/roles", input, &roleRecord{}); err != nil {
 		addCreateError(&resp.Diagnostics, "Create CentarisOne role", plan.ProjectNumber.ValueString()+":"+plan.Key.ValueString(), err)
 		return
 	}
-	record.populate(ctx, &plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -104,6 +102,10 @@ func (r *roleResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		addAPIError(&resp.Diagnostics, "Read CentarisOne role", err)
 		return
 	}
+	if record.Name == "" {
+		addIncompleteAnswer(&resp.Diagnostics, "Read CentarisOne role")
+		return
+	}
 	record.populate(ctx, &state, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, state)...)
 }
@@ -118,12 +120,10 @@ func (r *roleResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var record roleRecord
-	if err := r.api.Do(ctx, http.MethodPatch, plan.endpoint(), input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPatch, plan.endpoint(), input, &roleRecord{}); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne role", err)
 		return
 	}
-	record.populate(ctx, &plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 

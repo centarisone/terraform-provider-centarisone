@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,12 +93,7 @@ func shown(text string, secrets []string) string {
 		if secret == "" {
 			continue
 		}
-		quoted := strconv.Quote(secret)
-		inJSON, _ := json.Marshal(secret)
-		for _, form := range []string{
-			secret, url.QueryEscape(secret), url.PathEscape(secret), quoted[1 : len(quoted)-1], string(inJSON[1 : len(inJSON)-1]),
-			base64.StdEncoding.EncodeToString([]byte(secret)), base64.RawStdEncoding.EncodeToString([]byte(secret)), base64.RawURLEncoding.EncodeToString([]byte(secret)),
-		} {
+		for _, form := range formsOf(secret) {
 			text = strings.ReplaceAll(text, visible(form), redacted)
 		}
 	}
@@ -105,6 +101,29 @@ func shown(text string, secrets []string) string {
 		text = string(runes[:maxShown]) + "..."
 	}
 	return text
+}
+
+func formsOf(secret string) []string {
+	quoted := strconv.Quote(secret)
+	marshaled, _ := json.Marshal(secret)
+	inJSON := string(marshaled[1 : len(marshaled)-1])
+	inQuery, inPath := url.QueryEscape(secret), url.PathEscape(secret)
+	return []string{
+		secret,
+		inQuery, smallEscapes(inQuery),
+		inPath, smallEscapes(inPath),
+		quoted[1 : len(quoted)-1],
+		inJSON, strings.ReplaceAll(inJSON, "/", `\/`),
+		base64.StdEncoding.EncodeToString([]byte(secret)),
+		base64.RawStdEncoding.EncodeToString([]byte(secret)),
+		base64.RawURLEncoding.EncodeToString([]byte(secret)),
+	}
+}
+
+var percentEscape = regexp.MustCompile(`%[0-9A-F]{2}`)
+
+func smallEscapes(text string) string {
+	return percentEscape.ReplaceAllStringFunc(text, strings.ToLower)
 }
 
 func visible(text string) string {

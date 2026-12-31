@@ -1,7 +1,9 @@
 package provider
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -153,6 +155,63 @@ func TestGroupKeepsTheConditionOfARole(t *testing.T) {
 		t.Fatalf("rename: %q, %s", core.name, core.roles)
 	}
 	run.ok(run.delete())
+}
+
+func TestGroupPlanKeepsTheConditionOfARole(t *testing.T) {
+	const limited = `[{"project_number":"` + shopNumber + `","role_key":"cashier","condition":"true"}]`
+	other := groupOf("Cashiers", "cashier")
+	other.Key = types.StringValue("tills")
+	elsewhere := groupOf("Cashiers", "cashier")
+	elsewhere.OrganizationNumber = types.StringValue(brandOther)
+	for name, test := range map[string]struct {
+		plan    groupModel
+		roles   string
+		refused bool
+	}{
+		"new role key":       {groupOf("Cashiers", "cashier-2"), limited, true},
+		"new group key":      {other, limited, true},
+		"other organization": {elsewhere, limited, true},
+		"rename":             {groupOf("Tills", "cashier"), limited, false},
+		"no condition":       {groupOf("Cashiers", "cashier-2"), "[]", false},
+	} {
+		run := newGroupRun(t, &groupCore{name: "Cashiers", roles: test.roles})
+		run.ok(run.state.Set(t.Context(), groupOf("Cashiers", "cashier")))
+		if diags := run.modifyPlan(test.plan); diags.HasError() != test.refused {
+			t.Errorf("%s: %v", name, diags)
+		}
+	}
+	gone := newGroupRun(t, &groupCore{})
+	gone.ok(gone.state.Set(t.Context(), groupOf("Cashiers", "cashier")))
+	gone.ok(gone.modifyPlan(groupOf("Cashiers")))
+	broken := newResourceRun(t, &groupResource{resourceClient{api: failing{errors.New("refused")}}})
+	broken.ok(broken.state.Set(t.Context(), groupOf("Cashiers", "cashier")))
+	if !broken.modifyPlan(groupOf("Cashiers")).HasError() {
+		t.Error("a plan goes on without a look at the group")
+	}
+}
+
+type refusing struct {
+	method string
+	api    adminAPI
+}
+
+func (r refusing) Do(ctx context.Context, method, path string, input, output any) error {
+	if method == r.method {
+		return errors.New("refused")
+	}
+	return r.api.Do(ctx, method, path, input, output)
+}
+
+func TestGroupStopsAtTheFirstRefusal(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodPatch} {
+		core := &groupCore{name: "Cashiers", roles: "[]"}
+		run := groupRun{newResourceRun(t, &groupResource{resourceClient{api: refusing{method, adminClient(t, core)}}})}
+		run.ok(run.state.Set(t.Context(), groupOf("Cashiers")))
+		if !run.update(groupOf("Tills", "cashier")).HasError() || len(core.writes) != 0 {
+			t.Errorf("%s: writes = %q", method, core.writes)
+		}
+		run.is(groupOf("Cashiers"))
+	}
 }
 
 func TestGroupKeepsItsNewNameWhenTheRolesFail(t *testing.T) {

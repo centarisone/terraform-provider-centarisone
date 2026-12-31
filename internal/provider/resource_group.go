@@ -96,6 +96,42 @@ func (record groupRecord) limitedRoles() string {
 	return strings.Join(limited, ", ")
 }
 
+func wouldLoseCondition(roles string) string {
+	return "This change would remove the condition of " + roles + ". Remove that condition in Business first, or manage the roles of this group there."
+}
+
+func (r *groupResource) get(ctx context.Context, model groupModel) (groupRecord, error) {
+	var record groupRecord
+	err := r.api.Do(ctx, http.MethodGet, model.endpoint(), nil, &record)
+	if err == nil && record.Name == "" {
+		err = errIncompleteAnswer
+	}
+	return record, err
+}
+
+// ModifyPlan looks before the apply: a role that the same apply deletes takes its condition with it.
+func (r *groupResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() || req.State.Raw.IsNull() || r.api == nil {
+		return
+	}
+	var plan, state groupModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
+	resp.Diagnostics.Append(req.State.Get(ctx, &state)...)
+	keepsRoles := plan.OrganizationNumber.Equal(state.OrganizationNumber) && plan.Key.Equal(state.Key) && plan.Roles.Equal(state.Roles)
+	if resp.Diagnostics.HasError() || keepsRoles {
+		return
+	}
+	const action = "Plan CentarisOne group"
+	record, err := r.get(ctx, state)
+	if err != nil && !client.IsNotFound(err) {
+		addAPIError(&resp.Diagnostics, action, err)
+		return
+	}
+	if limited := record.limitedRoles(); limited != "" {
+		resp.Diagnostics.AddError(action, wouldLoseCondition(limited))
+	}
+}
+
 func (r *groupResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan groupModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -111,12 +147,10 @@ func (r *groupResource) Create(ctx context.Context, req resource.CreateRequest, 
 		Name  string      `json:"name"`
 		Roles []groupRole `json:"roles"`
 	}{plan.Key.ValueString(), plan.Name.ValueString(), roles}
-	var record groupRecord
-	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/organizations", plan.OrganizationNumber)+"/groups", input, &record); err != nil {
+	if err := r.api.Do(ctx, http.MethodPost, resourcePath("/organizations", plan.OrganizationNumber)+"/groups", input, &groupRecord{}); err != nil {
 		addCreateError(&resp.Diagnostics, "Create CentarisOne group", plan.OrganizationNumber.ValueString()+":"+plan.Key.ValueString(), err)
 		return
 	}
-	record.populate(ctx, &plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 }
 
@@ -126,8 +160,7 @@ func (r *groupResource) Read(ctx context.Context, req resource.ReadRequest, resp
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	var record groupRecord
-	err := r.api.Do(ctx, http.MethodGet, state.endpoint(), nil, &record)
+	record, err := r.get(ctx, state)
 	if client.IsNotFound(err) {
 		resp.State.RemoveResource(ctx)
 		return
@@ -155,15 +188,15 @@ func (r *groupResource) Update(ctx context.Context, req resource.UpdateRequest, 
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	var record groupRecord
 	changesRoles := !plan.Roles.Equal(state.Roles)
 	if changesRoles {
-		if err := r.api.Do(ctx, http.MethodGet, plan.endpoint(), nil, &record); err != nil {
+		record, err := r.get(ctx, state)
+		if err != nil {
 			addAPIError(&resp.Diagnostics, action, err)
 			return
 		}
 		if limited := record.limitedRoles(); limited != "" {
-			resp.Diagnostics.AddError(action, "A change of the roles would remove the condition of "+limited+". Remove that condition in Business first, or manage the roles of this group there.")
+			resp.Diagnostics.AddError(action, wouldLoseCondition(limited))
 			return
 		}
 	}

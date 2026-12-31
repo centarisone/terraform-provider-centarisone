@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -127,6 +128,7 @@ func TestPolicySchema(t *testing.T) {
 		valid bool
 	}{
 		"one": {keys("product.read"), true}, "all": {keys("*"), true}, "none": {keys(), false}, "wrong": {keys("Product"), false},
+		"null":          {types.SetValueMust(types.StringType, []attr.Value{types.StringNull()}), false},
 		"not known yet": {types.SetUnknown(types.StringType), true},
 	} {
 		var resp validator.SetResponse

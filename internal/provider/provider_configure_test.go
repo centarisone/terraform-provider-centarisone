@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
@@ -163,5 +164,25 @@ func TestResourceTakesTheConfiguredClient(t *testing.T) {
 	project.Configure(t.Context(), resource.ConfigureRequest{ProviderData: resp.ResourceData}, &configured)
 	if configured.Diagnostics.HasError() || project.api == nil {
 		t.Fatal("expected the configured client")
+	}
+}
+
+func TestProviderOffersEveryResource(t *testing.T) {
+	var names []string
+	for _, create := range (&centarisOneProvider{}).Resources(t.Context()) {
+		var resp resource.MetadataResponse
+		create().Metadata(t.Context(), resource.MetadataRequest{ProviderTypeName: "centarisone"}, &resp)
+		names = append(names, resp.TypeName)
+	}
+	want := []string{
+		"centarisone_project",
+		"centarisone_project_domain",
+		"centarisone_project_identity_provider",
+		"centarisone_organization_subscription",
+		"centarisone_oidc_application",
+		"centarisone_application_service_account",
+	}
+	if !slices.Equal(names, want) {
+		t.Fatalf("resources = %q", names)
 	}
 }

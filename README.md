@@ -60,6 +60,28 @@ Only an `operator` service account can manage it. The core must run with `CUSTOM
 
 Setting, replacing or removing the domain changes the issuer of every application of the project. People who are signed in sign in again. For a project with applications, CentarisOne refuses this without `confirm_issuer_change = true`. Removing uses the value of the last apply, so apply `true` in a run of its own before you remove or replace the domain. Replacing removes the old domain first: when CentarisOne refuses the new host, because another project or CentarisOne itself uses it, the project is on the main issuer until a corrected apply. Import a domain by its project number.
 
+## Google client of a project
+
+```hcl
+resource "centarisone_project_identity_provider" "google" {
+  project_number        = centarisone_project.shop.project_number
+  identity_provider     = "google"
+  client_id             = var.google_client_id
+  client_secret_wo      = var.google_client_secret
+  client_secret_version = 1
+}
+```
+
+This needs a CentarisOne release after 0.2.0. Only an `operator` service account can manage it. The built-in project has no client of its own, and the client of the server is not a resource: an owner of Platform sets it in Business.
+
+The consent page of Google then shows the name of the project. Only an identity provider with the brand `google` takes a client of a project. In the Google console, the client needs the redirect address `<issuer>/login/callback`. For a project with a sign-in domain that is `https://<domain>/login/callback`.
+
+Terraform does not keep the secret in the plan or the state, so it cannot see that somebody changed it. To send the secret again, increment `client_secret_version`. Another `client_id` always needs its secret, so the plan is refused when the version stays the same.
+
+When the project already has a client, the create is refused. Import that client; the first apply then sends the secret of your configuration. Removing the resource gives the project the client of the server back.
+
+Another `project_number` or `identity_provider` removes the old client before it sets the new one. If CentarisOne then refuses the new one, the old project uses the client of the server.
+
 ## Resources
 
 Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, and a slug for applications and identity providers. The provider doesn't take UUIDs.
@@ -105,6 +127,7 @@ A slug is never free again, also after its project or application is deleted, so
 | `centarisone_project`, `centarisone_project_domain` | `project_number` |
 | `centarisone_oidc_application` | `project_number:slug` |
 | `centarisone_application_service_account` | `project_number:application_slug` |
+| `centarisone_project_identity_provider` | `project_number:identity_provider` |
 | `centarisone_organization_subscription` | `organization_number:project_number` |
 
 ## Errors and lost answers
@@ -113,7 +136,7 @@ An error shows the code, the message, the fields and the request ID of CentarisO
 
 The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so CentarisOne answers a repeated one with the first result. After an error of its own CentarisOne can run the write again, with the same values.
 
-When the create of a project or an application still has no answer, the error says how to import it if it exists. Apply the other resources again.
+When the create of a project, an application or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
 
 ## Built-in resources
 

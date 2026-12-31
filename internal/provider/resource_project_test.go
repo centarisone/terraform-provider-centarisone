@@ -120,16 +120,42 @@ func TestProjectOffersAPasswordByDefault(t *testing.T) {
 	}
 }
 
-func TestProjectCreateKeepsTheProjectAfterAnIncompleteAnswer(t *testing.T) {
+func TestProjectCreateOnlyWarnsWhenTheProjectExists(t *testing.T) {
 	run := newProjectRun(t, &projectCore{tooOld: true})
 	diags := run.create(shopProject(types.StringUnknown(), false))
-	if diags.ErrorsCount() != 1 || diags.Errors()[0].Detail() != errIncompleteAnswer.Error() {
-		t.Errorf("errors: %v", diags.Errors())
-	}
-	if diags.WarningsCount() != 1 || !strings.Contains(diags.Warnings()[0].Detail(), "terraform untaint") {
-		t.Errorf("warnings: %v", diags.Warnings())
+	if diags.HasError() || diags.WarningsCount() != 1 || diags.Warnings()[0].Detail() != tooOldForProjects {
+		t.Errorf("diagnostics: %v", diags)
 	}
 	projectIs(run, savedShop(false))
+}
+
+func TestProjectSaysThatCentarisOneIsTooOld(t *testing.T) {
+	refusing := func(message string) *resourceRun {
+		return newResourceRun(t, &projectResource{resourceClient{api: adminClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if req.URL.Path == "/oauth/v2/token" {
+				fmt.Fprint(w, `{"access_token":"test-only","expires_in":3600}`)
+				return
+			}
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": "invalid_request", "errors": []map[string]string{{"field": "body", "message": message}}})
+		}))}})
+	}
+	for message, tooOld := range map[string]bool{
+		"unknown field `email_password_enabled`, expected one of `slug`, `name`": true,
+		"unknown field `other`, expected `email_password_enabled`":               false,
+	} {
+		run := refusing(message)
+		created := run.create(shopProject(types.StringUnknown(), true))
+		if !created.HasError() || strings.Contains(created[0].Detail(), tooOldForProjects) != tooOld || !run.state.Raw.IsNull() {
+			t.Errorf("create, %s: %v", message, created)
+		}
+		run.ok(run.state.Set(t.Context(), savedShop(true)))
+		updated := run.update(savedShop(false))
+		if !updated.HasError() || strings.Contains(updated[0].Detail(), tooOldForProjects) != tooOld {
+			t.Errorf("update, %s: %v", message, updated)
+		}
+		projectIs(run, savedShop(true))
+	}
 }
 
 func TestProjectKeepsItsStateAfterAnIncompleteAnswer(t *testing.T) {
@@ -138,11 +164,11 @@ func TestProjectKeepsItsStateAfterAnIncompleteAnswer(t *testing.T) {
 	run.ok(run.create(shopProject(types.StringUnknown(), true)))
 	core.tooOld = true
 	core.project["name"] = "Changed by hand"
-	if diags := run.read(); diags.ErrorsCount() != 1 || diags.Errors()[0].Detail() != errIncompleteAnswer.Error() {
+	if diags := run.read(); diags.ErrorsCount() != 1 || diags.Errors()[0].Detail() != tooOldForProjects {
 		t.Errorf("read: %v", diags)
 	}
 	projectIs(run, savedShop(true))
-	if diags := run.update(savedShop(false)); diags.ErrorsCount() != 1 || diags.Errors()[0].Detail() != errIncompleteAnswer.Error() {
+	if diags := run.update(savedShop(false)); diags.ErrorsCount() != 1 || diags.Errors()[0].Detail() != tooOldForProjects {
 		t.Errorf("update: %v", diags)
 	}
 	projectIs(run, savedShop(true))

@@ -121,7 +121,9 @@ With `false`:
 
 A change that somebody made in Business shows up in the next plan.
 
-When CentarisOne is too old for this field, the provider can say that the answer of CentarisOne is not complete. The state then stays as it was. When this happens in a create, the project exists and is in the state, but Terraform marks it as tainted and would replace it. Update CentarisOne, then run `terraform untaint` on the project before you apply again.
+A CentarisOne that does not have this field is too old: the provider says so and changes nothing. Update CentarisOne first.
+
+A project from an earlier version of the provider gets the value of CentarisOne at the next refresh. When somebody turned the password off and the configuration does not say so, the plan shows the change back to `true`. Write `email_password_enabled = false` to keep it off.
 
 ## Mail of a project
 

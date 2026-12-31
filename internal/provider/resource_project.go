@@ -2,7 +2,9 @@ package provider
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -14,7 +16,14 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
-const taintedProjectHint = "The project exists and is in the state, but Terraform marks it as tainted and would replace it. That deletes the project, and its slug is never free again. Update CentarisOne, then run terraform untaint on the project before you apply again."
+const tooOldForProjects = "This CentarisOne does not know email_password_enabled, so it is too old for this version of the provider. Update CentarisOne first."
+
+func projectError(err error) error {
+	if strings.Contains(err.Error(), "unknown field `email_password_enabled`") {
+		return fmt.Errorf("%w\n\n%s", err, tooOldForProjects)
+	}
+	return err
+}
 
 type projectResource struct{ resourceClient }
 
@@ -66,12 +75,12 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	input := map[string]any{"slug": plan.Slug.ValueString(), "name": plan.Name.ValueString(), "status": plan.Status.ValueString(), "email_password_enabled": plan.EmailPassword.ValueBool()}
 	var record projectRecord
 	if err := r.api.Do(ctx, http.MethodPost, "/projects", input, &record); err != nil {
-		addCreateError(&resp.Diagnostics, "Create CentarisOne project", "its project number", err)
+		addCreateError(&resp.Diagnostics, "Create CentarisOne project", "its project number", projectError(err))
 		return
 	}
 	if record.EmailPassword == nil {
-		addIncompleteAnswer(&resp.Diagnostics, "Create CentarisOne project")
-		resp.Diagnostics.AddWarning("Keep the CentarisOne project", taintedProjectHint)
+		// An error here would taint the project, and its slug is never free again.
+		resp.Diagnostics.AddWarning("Create CentarisOne project", tooOldForProjects)
 		plan.ProjectNumber = types.StringValue(record.ProjectNumber)
 		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 		return
@@ -96,7 +105,7 @@ func (r *projectResource) Read(ctx context.Context, req resource.ReadRequest, re
 		return
 	}
 	if record.EmailPassword == nil {
-		addIncompleteAnswer(&resp.Diagnostics, "Read CentarisOne project")
+		resp.Diagnostics.AddError("Read CentarisOne project", tooOldForProjects)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, record.model())...)
@@ -111,11 +120,11 @@ func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest
 	input := map[string]any{"name": plan.Name.ValueString(), "status": plan.Status.ValueString(), "email_password_enabled": plan.EmailPassword.ValueBool()}
 	var record projectRecord
 	if err := r.api.Do(ctx, http.MethodPatch, resourcePath("/projects", plan.ProjectNumber), input, &record); err != nil {
-		addAPIError(&resp.Diagnostics, "Update CentarisOne project", err)
+		addAPIError(&resp.Diagnostics, "Update CentarisOne project", projectError(err))
 		return
 	}
 	if record.EmailPassword == nil {
-		addIncompleteAnswer(&resp.Diagnostics, "Update CentarisOne project")
+		resp.Diagnostics.AddError("Update CentarisOne project", tooOldForProjects)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, record.model())...)

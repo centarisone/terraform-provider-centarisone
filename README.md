@@ -19,7 +19,7 @@ Every resource needs a CentarisOne release after 0.2.0, because CentarisOne 0.2.
 | Resource | Also needs | Tried with |
 | --- | --- | --- |
 | `centarisone_project_identity_provider`, `centarisone_group` | The rule that lets an `operator` service account write them | A fake server only |
-| `centarisone_permission`, `centarisone_role`, `centarisone_policy` | | A fake server only |
+| `centarisone_permission`, `centarisone_role`, `centarisone_policy`, `centarisone_project_mail_server`, `centarisone_project_platform_mail`, and the sender of `centarisone_oidc_application` | | A fake server only |
 | All others | | A local CentarisOne, built from its next version |
 
 ## Local development
@@ -99,6 +99,48 @@ Terraform does not keep the secret in the plan or the state, so it cannot see th
 When the project already has a client, the create is refused. Import that client; the first apply then sends the secret of your configuration. Removing the resource gives the project the client of the server back.
 
 Another `project_number` or `identity_provider` removes the old client before it sets the new one. If CentarisOne then refuses the new one, the old project uses the client of the server.
+
+## Mail of a project
+
+A project sends its sign-in mail through a server of its own, or through the one of Platform.
+
+```hcl
+resource "centarisone_project_mail_server" "shop" {
+  project_number   = centarisone_project.shop.project_number
+  host             = "smtp.mail.example"
+  port             = 465
+  tls              = "implicit"
+  username         = "shop"
+  password_wo      = var.shop_mail_password
+  password_version = 1
+  sender_name      = "Shop"
+  sender_address   = "login@shop.example"
+}
+
+resource "centarisone_project_platform_mail" "blog" {
+  project_number      = centarisone_project.blog.project_number
+  platform_mail       = true
+  platform_mail_limit = 1000
+}
+```
+
+Both need a CentarisOne release after 0.2.0. Only an `operator` service account that may manage projects can manage them, and not for the built-in project.
+
+**An apply does not put a mail server to use.** It saves the server, and `status` is then `pending`. An operator opens the project in Business, sends a test mail and types its code. Only then `status` becomes `current`. Until then the project sends as before, so a new project without `platform_mail` sends no mail.
+
+- **Every change waits again.** After a change of any field or of the password, the new values are pending and the server in use stays the old one. The state shows the pending values.
+- **Port and tls.** Port 465 needs `implicit`. Ports 587 and 2525 need `starttls`. The host must lead to a public address.
+- **Password.** Terraform does not keep it in the plan or the state, so it cannot see that somebody changed it. To send it again, increment `password_version`. Another `host`, `port` or `tls` always needs the password, so the plan is refused when the version stays the same.
+- **A server that exists.** The create is refused. Import that server; the first apply then sends your configuration and its password.
+- **Removing the resource** removes the server in use and the pending one. The project then sends through Platform when `platform_mail` allows it, and else sends no mail.
+
+`platform_mail` lets a project without a server of its own send through the server of Platform. `platform_mail_limit` is the most mails in a calendar month in UTC; leave it out for no limit. Every project has this setting, so a create takes over the present one. Removing the resource sets it to `false` without a limit, as for a new project.
+
+An application can have its own `email_sender_name` and `email_sender_address`:
+
+- The name takes the place of the name of the server that sends.
+- CentarisOne accepts the address only on a domain that the server allows (`MAIL_SENDER_DOMAINS`), also when the project has its own mail server. It counts only on the domain of the server that sends. To send from the domain of a product, set `sender_address` on the mail server instead.
+- Leave them out for the values of the server. A value that somebody set in Business and that is not in your configuration shows up as a change in the next plan, so add it before you apply.
 
 ## Permissions and roles of a project
 
@@ -187,11 +229,13 @@ resource "centarisone_group" "cashiers" {
 
 This needs a CentarisOne release after 0.2.0 that lets an `operator` service account manage groups. No other kind can do it. The groups of the organization Platform and the roles of the built-in project are not managed here.
 
+An `operator` service account cannot change the roles of a group, or delete it, while a person in it holds the role `owner`. The apply then fails with 403, and nothing changes. Manage such a group in Business.
+
 People are added and removed in Business. Terraform does not read them, and the state never holds them.
 
 The key of a group is never free again, also after a delete. Another `key` or `organization_number` makes a new group with nobody in it, and everybody in the old one loses its roles. Keep `prevent_destroy = true` to stop that. CentarisOne also refuses to delete a group that a policy lists.
 
-`roles` is the complete list, so a role that somebody added in Business shows up as a change in the next plan. The organization must use the project of each role. When the organization has its own role with the same key, the group gets that one. A condition on a role cannot be written here: Terraform warns about it and refuses a plan that changes the roles or the key of that group, because the change would remove the condition.
+`roles` is the complete list, so a role that somebody added in Business shows up as a change in the next plan. The organization must use the project of each role. When the organization has its own role with the same key, the group gets that one. A condition on a role cannot be written here: Terraform warns about it and refuses a plan that changes the roles or the key of that group, because the change would remove the condition. Terraform sees this only when the role and the group are in the same plan. Before you change the key of a role in another state or with `-target`, look for a condition in the groups that have it.
 
 ## Resources
 
@@ -235,7 +279,7 @@ A slug is never free again, also after its project or application is deleted, so
 
 | Resource | Import ID |
 | --- | --- |
-| `centarisone_project`, `centarisone_project_domain` | `project_number` |
+| `centarisone_project`, `centarisone_project_domain`, `centarisone_project_mail_server`, `centarisone_project_platform_mail` | `project_number` |
 | `centarisone_oidc_application` | `project_number:slug` |
 | `centarisone_application_service_account` | `project_number:application_slug` |
 | `centarisone_project_identity_provider` | `project_number:identity_provider` |
@@ -249,7 +293,7 @@ An error shows the code, the message, the fields and the request ID of CentarisO
 
 The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so CentarisOne answers a repeated one with the first result. After an error of its own CentarisOne can run the write again, with the same values.
 
-When the create of a project, an application, a role, a permission, a policy, a group or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
+When the create of a project, an application, a role, a permission, a policy, a group, a mail server or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
 
 ## Built-in resources
 

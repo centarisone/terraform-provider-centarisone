@@ -146,6 +146,10 @@ func TestAccessShowsRefusalsAndLostAnswers(t *testing.T) {
 	if diags := roles.create(roleModelOf("Manager", "", keys())); !diags.HasError() || !strings.Contains(diags[0].Detail(), "import it with "+shopNumber+":store_manager") {
 		t.Errorf("role: %v", diags)
 	}
+	policies := newResourceRun(t, &policyResource{resourceClient{api: adminClient(t, lost)}})
+	if diags := policies.create(policyOf("Office hours", "deny", officeHours, "active", "*")); !diags.HasError() || !strings.Contains(diags[0].Detail(), "import it with "+shopNumber+":office-hours") {
+		t.Errorf("policy: %v", diags)
+	}
 
 	kept := answer(http.StatusForbidden, `{"code":"forbidden"}`)
 	refused := newResourceRun(t, &permissionResource{resourceClient{api: adminClient(t, kept)}})

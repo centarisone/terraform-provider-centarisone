@@ -178,6 +178,8 @@ func TestProviderOffersEveryResource(t *testing.T) {
 		"centarisone_project",
 		"centarisone_project_domain",
 		"centarisone_project_identity_provider",
+		"centarisone_project_mail_server",
+		"centarisone_project_platform_mail",
 		"centarisone_permission",
 		"centarisone_role",
 		"centarisone_policy",

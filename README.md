@@ -117,9 +117,9 @@ With `false`:
 
 - A code or link still signs in.
 - A password that exists stays and works in other projects.
-- **A project without a mail server that can send a code offers no email sign-in at all.** Give it a server or `platform_mail` first, as below.
+- **A project without a mail server that can send a code offers no email sign-in at all.** Before you set `false`, apply `platform_mail`, or a server whose `status` is `current`, in a run of its own, as below.
 
-A change that somebody made in Business shows up in the next plan.
+A change that somebody made outside Terraform shows up in the next plan.
 
 A CentarisOne that does not have this field is too old: the provider says so and changes nothing. Update CentarisOne first.
 

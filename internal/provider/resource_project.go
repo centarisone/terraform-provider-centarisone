@@ -78,9 +78,13 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 		addCreateError(&resp.Diagnostics, "Create CentarisOne project", "its project number", projectError(err))
 		return
 	}
+	if record.ProjectNumber == "" {
+		resp.Diagnostics.AddError("Create CentarisOne project", errIncompleteAnswer.Error()+"\n\nCentarisOne may have created it. If it exists, import it with its project number.")
+		return
+	}
 	if record.EmailPassword == nil {
 		// An error here would taint the project, and its slug is never free again.
-		resp.Diagnostics.AddWarning("Create CentarisOne project", tooOldForProjects)
+		resp.Diagnostics.AddWarning("Create CentarisOne project", "The project was made, but CentarisOne did not confirm email_password_enabled. "+tooOldForProjects)
 		plan.ProjectNumber = types.StringValue(record.ProjectNumber)
 		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 		return

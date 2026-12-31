@@ -110,7 +110,7 @@ func TestProjectImportReadsWhetherItOffersAPassword(t *testing.T) {
 
 func TestProjectOffersAPasswordByDefault(t *testing.T) {
 	attribute := newProjectRun(t, &projectCore{}).state.Schema.(schema.Schema).Attributes["email_password_enabled"].(schema.BoolAttribute)
-	if !attribute.Optional || attribute.Default == nil {
+	if !attribute.Optional || !attribute.Computed || attribute.Default == nil {
 		t.Fatal("the attribute has no default")
 	}
 	var resp defaults.BoolResponse
@@ -123,10 +123,20 @@ func TestProjectOffersAPasswordByDefault(t *testing.T) {
 func TestProjectCreateOnlyWarnsWhenTheProjectExists(t *testing.T) {
 	run := newProjectRun(t, &projectCore{tooOld: true})
 	diags := run.create(shopProject(types.StringUnknown(), false))
-	if diags.HasError() || diags.WarningsCount() != 1 || diags.Warnings()[0].Detail() != tooOldForProjects {
+	if diags.HasError() || diags.WarningsCount() != 1 || diags.Warnings()[0].Detail() != "The project was made, but CentarisOne did not confirm email_password_enabled. "+tooOldForProjects {
 		t.Errorf("diagnostics: %v", diags)
 	}
 	projectIs(run, savedShop(false))
+}
+
+func TestProjectCreateNeedsItsNumber(t *testing.T) {
+	run := newResourceRun(t, &projectResource{resourceClient{api: incomplete{}}})
+	if diags := run.create(shopProject(types.StringUnknown(), true)); !diags.HasError() || !strings.Contains(diags[0].Detail(), "import it with its project number") {
+		t.Errorf("diagnostics: %v", diags)
+	}
+	if !run.state.Raw.IsNull() {
+		t.Error("a project without a number is in the state")
+	}
 }
 
 func TestProjectSaysThatCentarisOneIsTooOld(t *testing.T) {

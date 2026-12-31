@@ -18,6 +18,7 @@ Every resource needs a CentarisOne release after 0.2.0, because CentarisOne 0.2.
 
 | Resource | Also needs | Tried with |
 | --- | --- | --- |
+| `centarisone_project` | The field `email_password_enabled`, for every use of the resource, because each create and update sends it | A local CentarisOne, built from its next version, before it had this field. The field with a fake server only |
 | `centarisone_project_identity_provider`, `centarisone_group` | The rule that lets an `operator` service account write them | A fake server only |
 | `centarisone_permission`, `centarisone_role`, `centarisone_policy`, `centarisone_project_mail_server`, `centarisone_project_platform_mail`, and the sender of `centarisone_oidc_application` | | A fake server only |
 | All others | | A local CentarisOne, built from its next version |
@@ -100,9 +101,33 @@ When the project already has a client, the create is refused. Import that client
 
 Another `project_number` or `identity_provider` removes the old client before it sets the new one. If CentarisOne then refuses the new one, the old project uses the client of the server.
 
+## Password at email sign-in
+
+```hcl
+resource "centarisone_project" "shop" {
+  slug                   = "shop"
+  name                   = "Shop"
+  email_password_enabled = false
+}
+```
+
+`email_password_enabled` says whether email sign-in offers a password in the project. The default is `true`. Email sign-in offers a password only when the `email` provider and the project both allow it. The built-in project always has `true`.
+
+With `false`:
+
+- A code or link still signs in.
+- A password that exists stays and works in other projects.
+- **A project without a mail server that can send a code offers no email sign-in at all.** Before you set `false`, apply `platform_mail`, or a server whose `status` is `current`, in a run of its own, as below.
+
+A change that somebody made outside Terraform shows up in the next plan.
+
+A CentarisOne that does not have this field is too old: the provider says so and changes nothing. Update CentarisOne first.
+
+A project from an earlier version of the provider gets the value of CentarisOne at the next refresh. When somebody turned the password off and the configuration does not say so, the plan shows the change back to `true`. Write `email_password_enabled = false` to keep it off.
+
 ## Mail of a project
 
-A project can have a mail server of its own, and it can be allowed to send through the server of Platform. **A project with its own server needs `platform_mail` too:** mail to set a password, add an address, connect an account or change the second factor goes only through Platform or the environment. Without `platform_mail`, people cannot do these things by mail.
+A project can have a mail server of its own, and it can be allowed to send through the server of Platform. **A project with its own server needs `platform_mail` too:** mail to set a password, add an address, connect an account or change the second factor goes only through Platform or the environment. Without `platform_mail`, the sign-in pages do not offer these things. My Account can always send these mails, also without `platform_mail`.
 
 ```hcl
 resource "centarisone_project_mail_server" "shop" {
@@ -138,7 +163,7 @@ Both need a CentarisOne release after 0.2.0. Only an `operator` service account 
 
 An application can have its own `email_sender_name` and `email_sender_address`:
 
-- The name takes the place of the name of the server that sends.
+- The name takes the place of the name of the server that sends. At the server of an organization, the name counts only together with an `email_sender_address` on the domain of that server.
 - CentarisOne accepts the address only on a domain that the server allows (`MAIL_SENDER_DOMAINS`), also when the project has its own mail server. It counts only on the domain of the server that sends. To send from the domain of a product, set `sender_address` on the mail server instead.
 - Leave them out for the values of the server. A value that somebody set in Business and that is not in your configuration shows up as a change in the next plan, so add it before you apply.
 

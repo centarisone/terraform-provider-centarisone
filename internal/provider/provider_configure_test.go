@@ -137,6 +137,7 @@ func TestResourceRefusesAnotherClient(t *testing.T) {
 	for name, value := range map[string]string{"project_number": "project", "slug": "project", "name": "Project", "status": "active"} {
 		attrs[name] = tftypes.NewValue(tftypes.String, value)
 	}
+	attrs["email_password_enabled"] = tftypes.NewValue(tftypes.Bool, true)
 	var create resource.CreateResponse
 	project.Create(t.Context(), resource.CreateRequest{
 		Plan: tfsdk.Plan{

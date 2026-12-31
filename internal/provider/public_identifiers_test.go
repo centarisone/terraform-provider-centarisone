@@ -68,19 +68,19 @@ func sameCalls(t *testing.T, got []string, want ...string) {
 }
 
 func TestProjectIsKnownByItsNumber(t *testing.T) {
-	project := `{"project_number":"` + shopNumber + `","slug":"shop","name":"Shop","status":"active"}`
+	project := `{"project_number":"` + shopNumber + `","slug":"shop","name":"Shop","status":"active","email_password_enabled":true}`
 	one := "/projects/" + shopNumber
 	core := &adminCore{
-		fields: map[string][]string{"POST /projects": {"slug", "name", "status"}, "PATCH " + one: {"name", "status"}},
+		fields: map[string][]string{"POST /projects": {"slug", "name", "status", "email_password_enabled"}, "PATCH " + one: {"name", "status", "email_password_enabled"}},
 		bodies: map[string]string{"POST /projects": project, "GET " + one: project, "PATCH " + one: project, "DELETE " + one: ""},
 	}
 	run := newResourceRun(t, &projectResource{resourceClient{api: adminClient(t, core)}})
-	run.ok(run.create(projectModel{types.StringUnknown(), types.StringValue("shop"), types.StringValue("Shop"), types.StringValue("active")}))
+	run.ok(run.create(shopProject(types.StringUnknown(), true)))
 	if run.attribute("project_number") != shopNumber {
 		t.Fatalf("project_number = %q", run.attribute("project_number"))
 	}
 	run.ok(run.read())
-	run.ok(run.update(projectModel{types.StringValue(shopNumber), types.StringValue("shop"), types.StringValue("Shop"), types.StringValue("active")}))
+	run.ok(run.update(savedShop(true)))
 	run.ok(run.delete())
 	run.ok(run.importID(shopNumber))
 	run.ok(run.read())
@@ -233,7 +233,7 @@ func TestCreateWithoutAnAnswerTellsHowToImport(t *testing.T) {
 		t.Errorf("rotation: %v, version %v", diags, version)
 	}
 	project := newResourceRun(t, &projectResource{resourceClient{api: unconfirmed}})
-	diags = project.create(projectModel{types.StringUnknown(), types.StringValue("shop"), types.StringValue("Shop"), types.StringValue("active")})
+	diags = project.create(shopProject(types.StringUnknown(), true))
 	if !diags.HasError() || !strings.Contains(diags[0].Detail(), "import it with its project number") {
 		t.Errorf("project: %v", diags)
 	}

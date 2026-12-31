@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.0](https://github.com/centarisone/terraform-provider-centarisone/compare/v0.3.0...v0.4.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* centarisone_project needs a CentarisOne that has email_password_enabled. No released CentarisOne has it yet.
+
+### Features
+
+* choose whether a project offers a password at email sign-in ([1a8d16c](https://github.com/centarisone/terraform-provider-centarisone/commit/1a8d16c7893f33aaa8a30ee1f09172afbb1f1373))
+
+
+### Bug Fixes
+
+* correct the texts about mail through Platform and the sender name ([1a8d16c](https://github.com/centarisone/terraform-provider-centarisone/commit/1a8d16c7893f33aaa8a30ee1f09172afbb1f1373))
+* say when CentarisOne is too old for a project ([1a8d16c](https://github.com/centarisone/terraform-provider-centarisone/commit/1a8d16c7893f33aaa8a30ee1f09172afbb1f1373))
+
 ## [0.3.0](https://github.com/centarisone/terraform-provider-centarisone/compare/v0.2.0...v0.3.0) (2026-12-31)
 
 

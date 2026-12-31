@@ -7,11 +7,14 @@ import (
 	"github.com/centarisone/terraform-provider-centarisone/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
+
+const taintedProjectHint = "The project exists and is in the state, but Terraform marks it as tainted and would replace it. That deletes the project, and its slug is never free again. Update CentarisOne, then run terraform untaint on the project before you apply again."
 
 type projectResource struct{ resourceClient }
 
@@ -20,6 +23,7 @@ type projectModel struct {
 	Slug          types.String `tfsdk:"slug"`
 	Name          types.String `tfsdk:"name"`
 	Status        types.String `tfsdk:"status"`
+	EmailPassword types.Bool   `tfsdk:"email_password_enabled"`
 }
 
 type projectRecord struct {
@@ -27,6 +31,7 @@ type projectRecord struct {
 	Slug          string `json:"slug"`
 	Name          string `json:"name"`
 	Status        string `json:"status"`
+	EmailPassword *bool  `json:"email_password_enabled"`
 }
 
 func NewProjectResource() resource.Resource { return &projectResource{} }
@@ -39,16 +44,17 @@ func (r *projectResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 	resp.Schema = schema.Schema{
 		Description: "A CentarisOne project managed by a platform operator.",
 		Attributes: map[string]schema.Attribute{
-			"project_number": schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, Description: "The 16-digit number that CentarisOne gives the project."},
-			"slug":           schema.StringAttribute{Validators: slugValidator, Required: true, Description: "Unique and never reused, also after the project is deleted.", PlanModifiers: replaceOnChange},
-			"name":           schema.StringAttribute{Validators: nameValidator, Required: true},
-			"status":         schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
+			"project_number":         schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}, Description: "The 16-digit number that CentarisOne gives the project."},
+			"slug":                   schema.StringAttribute{Validators: slugValidator, Required: true, Description: "Unique and never reused, also after the project is deleted.", PlanModifiers: replaceOnChange},
+			"name":                   schema.StringAttribute{Validators: nameValidator, Required: true},
+			"status":                 schema.StringAttribute{Validators: oneOf("active", "inactive"), Optional: true, Computed: true, Default: stringdefault.StaticString("active")},
+			"email_password_enabled": schema.BoolAttribute{Optional: true, Computed: true, Default: booldefault.StaticBool(true), Description: "Whether email sign-in offers a password in this project. It offers one only when the email provider and the project both allow it. With false, a code or link still signs in, and a password that exists stays and works in other projects. With false, a project without a mail server that can send a code offers no email sign-in at all. The built-in project always has true."},
 		},
 	}
 }
 
 func (p projectRecord) model() projectModel {
-	return projectModel{types.StringValue(p.ProjectNumber), types.StringValue(p.Slug), types.StringValue(p.Name), types.StringValue(p.Status)}
+	return projectModel{types.StringValue(p.ProjectNumber), types.StringValue(p.Slug), types.StringValue(p.Name), types.StringValue(p.Status), types.BoolPointerValue(p.EmailPassword)}
 }
 
 func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
@@ -57,10 +63,17 @@ func (r *projectResource) Create(ctx context.Context, req resource.CreateRequest
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	input := map[string]string{"slug": plan.Slug.ValueString(), "name": plan.Name.ValueString(), "status": plan.Status.ValueString()}
+	input := map[string]any{"slug": plan.Slug.ValueString(), "name": plan.Name.ValueString(), "status": plan.Status.ValueString(), "email_password_enabled": plan.EmailPassword.ValueBool()}
 	var record projectRecord
 	if err := r.api.Do(ctx, http.MethodPost, "/projects", input, &record); err != nil {
 		addCreateError(&resp.Diagnostics, "Create CentarisOne project", "its project number", err)
+		return
+	}
+	if record.EmailPassword == nil {
+		addIncompleteAnswer(&resp.Diagnostics, "Create CentarisOne project")
+		resp.Diagnostics.AddWarning("Keep the CentarisOne project", taintedProjectHint)
+		plan.ProjectNumber = types.StringValue(record.ProjectNumber)
+		resp.Diagnostics.Append(resp.State.Set(ctx, plan)...)
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, record.model())...)
@@ -82,6 +95,10 @@ func (r *projectResource) Read(ctx context.Context, req resource.ReadRequest, re
 		addAPIError(&resp.Diagnostics, "Read CentarisOne project", err)
 		return
 	}
+	if record.EmailPassword == nil {
+		addIncompleteAnswer(&resp.Diagnostics, "Read CentarisOne project")
+		return
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, record.model())...)
 }
 
@@ -91,10 +108,14 @@ func (r *projectResource) Update(ctx context.Context, req resource.UpdateRequest
 	if resp.Diagnostics.HasError() || !clientReady(r.api, &resp.Diagnostics) {
 		return
 	}
-	input := map[string]string{"name": plan.Name.ValueString(), "status": plan.Status.ValueString()}
+	input := map[string]any{"name": plan.Name.ValueString(), "status": plan.Status.ValueString(), "email_password_enabled": plan.EmailPassword.ValueBool()}
 	var record projectRecord
 	if err := r.api.Do(ctx, http.MethodPatch, resourcePath("/projects", plan.ProjectNumber), input, &record); err != nil {
 		addAPIError(&resp.Diagnostics, "Update CentarisOne project", err)
+		return
+	}
+	if record.EmailPassword == nil {
+		addIncompleteAnswer(&resp.Diagnostics, "Update CentarisOne project")
 		return
 	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, record.model())...)

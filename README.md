@@ -18,6 +18,7 @@ Every resource needs a CentarisOne release after 0.2.0, because CentarisOne 0.2.
 
 | Resource | Also needs | Tried with |
 | --- | --- | --- |
+| `centarisone_project` | The field `email_password_enabled`, for every use of the resource, because each create and update sends it | A local CentarisOne, built from its next version, before it had this field. The field with a fake server only |
 | `centarisone_project_identity_provider`, `centarisone_group` | The rule that lets an `operator` service account write them | A fake server only |
 | `centarisone_permission`, `centarisone_role`, `centarisone_policy`, `centarisone_project_mail_server`, `centarisone_project_platform_mail`, and the sender of `centarisone_oidc_application` | | A fake server only |
 | All others | | A local CentarisOne, built from its next version |
@@ -99,6 +100,28 @@ Terraform does not keep the secret in the plan or the state, so it cannot see th
 When the project already has a client, the create is refused. Import that client; the first apply then sends the secret of your configuration. Removing the resource gives the project the client of the server back.
 
 Another `project_number` or `identity_provider` removes the old client before it sets the new one. If CentarisOne then refuses the new one, the old project uses the client of the server.
+
+## Password at email sign-in
+
+```hcl
+resource "centarisone_project" "shop" {
+  slug                   = "shop"
+  name                   = "Shop"
+  email_password_enabled = false
+}
+```
+
+`email_password_enabled` says whether email sign-in offers a password in the project. The default is `true`. Email sign-in offers a password only when the `email` provider and the project both allow it. The built-in project always has `true`.
+
+With `false`:
+
+- A code or link still signs in.
+- A password that exists stays and works in other projects.
+- **A project without a mail server that can send a code offers no email sign-in at all.** Give it a server or `platform_mail` first, as below.
+
+A change that somebody made in Business shows up in the next plan.
+
+When CentarisOne is too old for this field, the provider can say that the answer of CentarisOne is not complete. The state then stays as it was. When this happens in a create, the project exists and is in the state, but Terraform marks it as tainted and would replace it. Update CentarisOne, then run `terraform untaint` on the project before you apply again.
 
 ## Mail of a project
 

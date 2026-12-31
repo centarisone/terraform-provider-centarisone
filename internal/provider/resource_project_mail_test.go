@@ -390,14 +390,15 @@ func TestProjectPlatformMailLifecycle(t *testing.T) {
 
 func TestMailTextFollowsTheRulesOfCore(t *testing.T) {
 	long := strings.Repeat("a", 64)
+	domainOf189 := strings.Repeat("a.", 92) + "a.tes"
 	for name, test := range map[string]struct {
 		check        validator.String
 		good, refuse []string
 	}{
 		"address": {senderAddressValidator[0],
-			[]string{"hello@Shop.test", "a.b+c_d'e@shop.test", long + "@shop.test"},
+			[]string{"hello@Shop.test", "a.b+c_d'e@shop.test", long + "@shop.test", long + "@" + domainOf189},
 			[]string{"@shop.test", "Shop <hello@shop.test>", "hello@shop", "a@b@shop.test", "a..b@shop.test", ".a@shop.test", "a.@shop.test", "a,b@shop.test",
-				"a\n@shop.test", "\u00e9@shop.test", long + "a@shop.test", "a@" + strings.Repeat("a.", 100) + "test", ""}},
+				"a\n@shop.test", "\u00e9@shop.test", long + "a@shop.test", long + "@" + domainOf189 + "t", "a@" + strings.Repeat("a.", 100) + "test", ""}},
 		"name": {senderNameValidator[0],
 			[]string{strings.Repeat("\u00e9", 100), "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"},
 			[]string{strings.Repeat("a", 101), "a<b", "a>b", `a"b`, "a\nb", ""}},

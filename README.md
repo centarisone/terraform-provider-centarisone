@@ -125,7 +125,7 @@ When CentarisOne is too old for this field, the provider can say that the answer
 
 ## Mail of a project
 
-A project can have a mail server of its own, and it can be allowed to send through the server of Platform. **A project with its own server needs `platform_mail` too:** mail to set a password, add an address, connect an account or change the second factor goes only through Platform or the environment. Without `platform_mail`, people cannot do these things by mail.
+A project can have a mail server of its own, and it can be allowed to send through the server of Platform. **A project with its own server needs `platform_mail` too:** mail to set a password, add an address, connect an account or change the second factor goes only through Platform or the environment. Without `platform_mail`, the sign-in pages do not offer these things. My Account can always send these mails, also without `platform_mail`.
 
 ```hcl
 resource "centarisone_project_mail_server" "shop" {
@@ -161,7 +161,7 @@ Both need a CentarisOne release after 0.2.0. Only an `operator` service account 
 
 An application can have its own `email_sender_name` and `email_sender_address`:
 
-- The name takes the place of the name of the server that sends.
+- The name takes the place of the name of the server that sends. At the server of an organization, the name counts only together with an `email_sender_address` on the domain of that server.
 - CentarisOne accepts the address only on a domain that the server allows (`MAIL_SENDER_DOMAINS`), also when the project has its own mail server. It counts only on the domain of the server that sends. To send from the domain of a product, set `sender_address` on the mail server instead.
 - Leave them out for the values of the server. A value that somebody set in Business and that is not in your configuration shows up as a change in the next plan, so add it before you apply.
 

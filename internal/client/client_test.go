@@ -127,6 +127,7 @@ func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
 		"small query": smallEscapes(url.QueryEscape(secret)),
 		"small path":  smallEscapes(url.PathEscape(secret)),
 		"JSON slash":  `~~~???se\"cret+of\/the%app x\u0026y`,
+		"slash only":  `~~~???se\"cret+of\/the%app x&y`,
 		"base64 raw":  base64.RawStdEncoding.EncodeToString([]byte(secret)),
 		"base64":      base64.StdEncoding.EncodeToString([]byte(secret)),
 		"base64 URL":  base64.RawURLEncoding.EncodeToString([]byte(secret)),
@@ -146,6 +147,13 @@ func TestErrorHidesOtherFormsOfASecret(t *testing.T) {
 		if err == nil || err.Error() != "HTTP 400: <[redacted]>" && err.Error() != `HTTP 400: <"[redacted]">` {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+func TestErrorHidesAPassword(t *testing.T) {
+	err := answering(t, 400, `{"message":"no mail-password here"}`).Do(t.Context(), http.MethodPut, "/projects/1/mail-settings", map[string]string{"password": "mail-password"}, nil)
+	if err == nil || !strings.HasPrefix(err.Error(), "HTTP 400: no [redacted] here") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

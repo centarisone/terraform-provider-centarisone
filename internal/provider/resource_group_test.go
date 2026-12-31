@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -187,6 +189,31 @@ func TestGroupPlanKeepsTheConditionOfARole(t *testing.T) {
 	broken.ok(broken.state.Set(t.Context(), groupOf("Cashiers", "cashier")))
 	if !broken.modifyPlan(groupOf("Cashiers")).HasError() {
 		t.Error("a plan goes on without a look at the group")
+	}
+	none := newGroupRun(t, &groupCore{}).state
+	plan, _ := broken.planned(groupOf("Cashiers"))
+	for name, req := range map[string]resource.ModifyPlanRequest{
+		"create":  {Plan: plan, State: none},
+		"destroy": {Plan: tfsdk.Plan{Schema: none.Schema, Raw: none.Raw}, State: broken.state},
+	} {
+		var resp resource.ModifyPlanResponse
+		broken.resource.(resource.ResourceWithModifyPlan).ModifyPlan(t.Context(), req, &resp)
+		if resp.Diagnostics.HasError() {
+			t.Errorf("%s: %v", name, resp.Diagnostics)
+		}
+	}
+}
+
+func TestGroupNamesOnlyAValidRole(t *testing.T) {
+	var record groupRecord
+	answer := `{"roles":[{"project_number":"` + shopNumber + `","role_key":"cashier","condition":"true"},` +
+		`{"project_number":"` + shopNumber + `","role_key":"\u001b[31m\nApply complete!","condition":"true"},` +
+		`{"project_number":"1\n","role_key":"cashier","condition":"true"}]}`
+	if err := json.Unmarshal([]byte(answer), &record); err != nil {
+		t.Fatal(err)
+	}
+	if got := record.limitedRoles(); got != shopNumber+":cashier, a role, a role" {
+		t.Fatalf("roles = %q", got)
 	}
 }
 

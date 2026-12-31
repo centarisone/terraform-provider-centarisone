@@ -49,7 +49,7 @@ func (r *groupResource) Metadata(_ context.Context, req resource.MetadataRequest
 
 func (r *groupResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "A group of an organization and the roles that everybody in it has. The people are managed in Business and are never in the state. Only an operator service account can manage it, and not for the organization Platform.",
+		Description: "A group of an organization and the roles that everybody in it has. The people are managed in Business and are never in the state. Only an operator service account can manage it, and not for the organization Platform. It cannot change the roles of, or delete, a group with a person in it who holds the role owner.",
 		Attributes: map[string]schema.Attribute{
 			"organization_number": schema.StringAttribute{Validators: numberValidator, Required: true, PlanModifiers: replaceOnChange, Description: "The 16-digit number of the organization."},
 			"key":                 schema.StringAttribute{Validators: roleKeyValidator, Required: true, PlanModifiers: replaceOnChange, Description: "Names the group in its organization. Never reused, also after the group is deleted. Another key makes a new group with nobody in it."},
@@ -90,7 +90,11 @@ func (record groupRecord) limitedRoles() string {
 	var limited []string
 	for _, role := range record.Roles {
 		if role.Condition != "" {
-			limited = append(limited, role.ProjectNumber+":"+role.RoleKey)
+			name := "a role"
+			if resourceNumber.MatchString(role.ProjectNumber) && isRoleKey(role.RoleKey) {
+				name = role.ProjectNumber + ":" + role.RoleKey
+			}
+			limited = append(limited, name)
 		}
 	}
 	return strings.Join(limited, ", ")

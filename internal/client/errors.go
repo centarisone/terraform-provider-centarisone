@@ -105,6 +105,7 @@ func shown(text string, secrets []string) string {
 
 func formsOf(secret string) []string {
 	quoted := strconv.Quote(secret)
+	inQuotes := quoted[1 : len(quoted)-1]
 	marshaled, _ := json.Marshal(secret)
 	inJSON := string(marshaled[1 : len(marshaled)-1])
 	inQuery, inPath := url.QueryEscape(secret), url.PathEscape(secret)
@@ -112,8 +113,8 @@ func formsOf(secret string) []string {
 		secret,
 		inQuery, smallEscapes(inQuery),
 		inPath, smallEscapes(inPath),
-		quoted[1 : len(quoted)-1],
-		inJSON, strings.ReplaceAll(inJSON, "/", `\/`),
+		inQuotes,
+		inJSON, strings.ReplaceAll(inJSON, "/", `\/`), strings.ReplaceAll(inQuotes, "/", `\/`),
 		base64.StdEncoding.EncodeToString([]byte(secret)),
 		base64.RawStdEncoding.EncodeToString([]byte(secret)),
 		base64.RawURLEncoding.EncodeToString([]byte(secret)),
@@ -138,7 +139,8 @@ func visible(text string) string {
 func secretsIn(payload []byte) []string {
 	var sent struct {
 		ClientSecret string `json:"client_secret"`
+		Password     string `json:"password"`
 	}
 	_ = json.Unmarshal(payload, &sent)
-	return []string{sent.ClientSecret}
+	return []string{sent.ClientSecret, sent.Password}
 }

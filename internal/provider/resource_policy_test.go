@@ -73,8 +73,10 @@ func TestPolicyLifecycle(t *testing.T) {
 func TestPolicySendsItsValues(t *testing.T) {
 	var sent map[string]any
 	run := newResourceRun(t, &policyResource{resourceClient{api: recording{func(input any) { sent = input.(map[string]any) }}}})
-	run.create(policyOf("Office hours", "deny", officeHours, "inactive", "product.write"))
-	for field, want := range map[string]string{"key": "office-hours", "name": "Office hours", "effect": "deny", "condition": officeHours, "status": "inactive"} {
+	policy := policyOf("Office hours", "deny", officeHours, "inactive", "product.write")
+	policy.Description = types.StringValue("Only by day")
+	run.create(policy)
+	for field, want := range map[string]string{"description": "Only by day", "key": "office-hours", "name": "Office hours", "effect": "deny", "condition": officeHours, "status": "inactive"} {
 		if sent[field] != want {
 			t.Errorf("%s = %v", field, sent[field])
 		}

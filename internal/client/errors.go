@@ -82,28 +82,33 @@ func parseError(response *http.Response, body []byte, secrets []string) *Error {
 }
 
 func shown(text string, secrets []string) string {
-	text = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
-			return ' '
-		}
-		return r
-	}, strings.ToValidUTF8(text, "?"))
+	text = visible(text)
 	for _, secret := range secrets {
 		if secret == "" {
 			continue
 		}
 		quoted := strconv.Quote(secret)
+		inJSON, _ := json.Marshal(secret)
 		for _, form := range []string{
-			secret, url.QueryEscape(secret), url.PathEscape(secret), quoted[1 : len(quoted)-1],
-			base64.StdEncoding.EncodeToString([]byte(secret)), base64.RawURLEncoding.EncodeToString([]byte(secret)),
+			secret, url.QueryEscape(secret), url.PathEscape(secret), quoted[1 : len(quoted)-1], string(inJSON[1 : len(inJSON)-1]),
+			base64.StdEncoding.EncodeToString([]byte(secret)), base64.RawStdEncoding.EncodeToString([]byte(secret)), base64.RawURLEncoding.EncodeToString([]byte(secret)),
 		} {
-			text = strings.ReplaceAll(text, form, redacted)
+			text = strings.ReplaceAll(text, visible(form), redacted)
 		}
 	}
 	if runes := []rune(text); len(runes) > maxShown {
 		text = string(runes[:maxShown]) + "..."
 	}
 	return text
+}
+
+func visible(text string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(text, "?"))
 }
 
 func secretsIn(payload []byte) []string {

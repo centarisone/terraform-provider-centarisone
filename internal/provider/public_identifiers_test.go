@@ -324,6 +324,7 @@ func TestImportRefusesOtherIdentifiers(t *testing.T) {
 		"service account": {&applicationServiceAccountResource{}, []string{uuid, shopNumber, "shop:shop-api"}},
 		"permission":      {&permissionResource{}, []string{"", "product.read", shopNumber, shopNumber + ":", shopNumber + ":Product", shopNumber + ":a/b", uuid + ":product.read"}},
 		"role":            {&roleResource{}, []string{"", "owner", shopNumber + ":", shopNumber + ":a.b", shopNumber + ":" + uuid, "shop:owner"}},
+		"group":           {&groupResource{}, []string{"", "cashiers", brandShop + ":", brandShop + ":Cashiers", "brand:cashiers"}},
 		"subscription":    {&organizationSubscriptionResource{}, []string{uuid + ":" + uuid, brandShop, brandShop + ":shop", "brand:" + shopNumber}},
 	} {
 		for _, id := range test.ids {

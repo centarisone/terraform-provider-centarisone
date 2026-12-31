@@ -117,12 +117,39 @@ This needs a CentarisOne release after 0.2.0. An `operator` service account mana
 The key of a role is never free again, also after a delete. Another `key` therefore deletes the role and makes a new one, and do not use `-replace` or `taint` on a role. A deleted role stops at once for everybody who has it:
 
 - People do not get the new role. Give it to them in Business.
-- Groups lose it.
+- Groups lose it. A `centarisone_group` that refers to the role gets the new one in the same run.
 - An application that adds people with this role at their first sign-in adds nobody until its setting names another role.
+
+## Groups of an organization
+
+```hcl
+resource "centarisone_group" "cashiers" {
+  organization_number = var.shop_organization_number
+  key                 = "cashiers"
+  name                = "Cashiers"
+
+  roles = [{
+    project_number = centarisone_role.cashier.project_number
+    role_key       = centarisone_role.cashier.key
+  }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+```
+
+This needs a CentarisOne release after 0.2.0 that lets an `operator` service account manage groups. No other kind can do it. The groups of the organization Platform and the roles of the built-in project are not managed here.
+
+People are added and removed in Business. Terraform does not read them, and the state never holds them.
+
+The key of a group is never free again, also after a delete. Another `key` or `organization_number` makes a new group with nobody in it, and everybody in the old one loses its roles. Keep `prevent_destroy = true` to stop that. CentarisOne also refuses to delete a group that a policy lists.
+
+`roles` is the complete list, so a role that somebody added in Business shows up as a change in the next plan. The organization must use the project of each role. A condition on a role cannot be written here: Terraform warns about it and refuses to change the roles of that group, because the change would remove the condition.
 
 ## Resources
 
-Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, a slug for applications and identity providers, and a key for permissions and roles. The provider doesn't take UUIDs.
+Resources are known by the public identifiers of CentarisOne: a 16-digit number for projects and organizations, a slug for applications and identity providers, and a key for permissions, roles and groups. The provider doesn't take UUIDs.
 
 ```hcl
 data "centarisone_organization" "operator" {
@@ -167,6 +194,7 @@ A slug is never free again, also after its project or application is deleted, so
 | `centarisone_application_service_account` | `project_number:application_slug` |
 | `centarisone_project_identity_provider` | `project_number:identity_provider` |
 | `centarisone_permission`, `centarisone_role` | `project_number:key` |
+| `centarisone_group` | `organization_number:key` |
 | `centarisone_organization_subscription` | `organization_number:project_number` |
 
 ## Errors and lost answers
@@ -175,7 +203,7 @@ An error shows the code, the message, the fields and the request ID of CentarisO
 
 The provider tries a request three times at most when the connection is lost, or when CentarisOne is busy or limits the rate. A write carries the same `Idempotency-Key` on each try, so CentarisOne answers a repeated one with the first result. After an error of its own CentarisOne can run the write again, with the same values.
 
-When the create of a project, an application, a role, a permission or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
+When the create of a project, an application, a role, a permission, a group or a Google client of a project still has no answer, the error says how to import it if it exists. Apply the other resources again.
 
 ## Built-in resources
 

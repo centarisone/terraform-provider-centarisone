@@ -196,6 +196,7 @@ func TestAccessSchema(t *testing.T) {
 	}{
 		"permission": {&permissionResource{}, []string{"project_number", "key"}, []string{"description"}},
 		"role":       {&roleResource{}, []string{"project_number", "key"}, []string{"name", "description"}},
+		"group":      {&groupResource{}, []string{"organization_number", "key"}, []string{"name"}},
 	} {
 		attributes := newResourceRun(t, test.resource).state.Schema.(schema.Schema).Attributes
 		check := func(attribute string, replaces bool) {
@@ -212,6 +213,13 @@ func TestAccessSchema(t *testing.T) {
 		}
 		for _, attribute := range test.inPlace {
 			check(attribute, false)
+		}
+	}
+
+	roles := newResourceRun(t, &groupResource{}).state.Schema.(schema.Schema).Attributes["roles"].(schema.SetNestedAttribute)
+	for name, attribute := range roles.NestedObject.Attributes {
+		if checks := attribute.(schema.StringAttribute).Validators; len(checks) != 1 || accepts(t, checks[0], "x y") {
+			t.Errorf("group: %s of a role is not checked", name)
 		}
 	}
 
@@ -233,6 +241,7 @@ func TestAccessKeepsTheStateWhenARequestFails(t *testing.T) {
 	}{
 		"permission": {&permissionResource{broken}, permissionModel{types.StringValue(shopNumber), types.StringValue("a"), types.StringValue("")}, permissionModel{types.StringValue(shopNumber), types.StringValue("a"), types.StringValue("new")}},
 		"role":       {&roleResource{broken}, roleModelOf("Manager", "", keys()), roleModelOf("Boss", "", keys())},
+		"group":      {&groupResource{broken}, groupOf("Cashiers", "cashier"), groupOf("Cashiers")},
 	} {
 		run := newResourceRun(t, test.resource)
 		run.ok(run.state.Set(t.Context(), test.state))
